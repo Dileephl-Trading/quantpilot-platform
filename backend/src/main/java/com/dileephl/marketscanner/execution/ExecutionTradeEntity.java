@@ -12,17 +12,35 @@ import java.util.UUID;
 @Entity
 @Table(name = "execution_trade")
 class ExecutionTradeEntity {
-    @Id private UUID id;
-    @Column(name = "trade_id", nullable = false, unique = true, length = 64) private String tradeId;
-    @Column(name = "order_id", nullable = false, length = 64) private String orderId;
-    @Column(nullable = false, length = 64) private String symbol;
-    @Column(nullable = false, length = 8) private String side;
-    @Column(nullable = false) private long quantity;
-    @Column(name = "average_price", nullable = false, precision = 19, scale = 4) private BigDecimal averagePrice;
-    @Column(name = "fill_timestamp", nullable = false) private OffsetDateTime fillTimestamp;
-    @Column(name = "created_at", nullable = false) private OffsetDateTime createdAt;
 
-    protected ExecutionTradeEntity() { }
+    @Id
+    private UUID id;
+
+    @Column(name = "trade_id", nullable = false, unique = true, length = 64)
+    private String tradeId;
+
+    @Column(name = "order_id", nullable = false, length = 64)
+    private String orderId;
+
+    @Column(nullable = false, length = 64)
+    private String symbol;
+
+    @Column(nullable = false, length = 8)
+    private String side;
+
+    @Column(nullable = false)
+    private long quantity;
+
+    @Column(name = "average_price", nullable = false, precision = 19, scale = 4)
+    private BigDecimal averagePrice;
+
+    @Column(name = "fill_timestamp", nullable = false)
+    private OffsetDateTime fillTimestamp;
+
+    @Column(name = "created_at", nullable = false)
+    private OffsetDateTime createdAt;
+
+    protected ExecutionTradeEntity() {}
 
     static ExecutionTradeEntity from(BrokerTrade trade) {
         ExecutionTradeEntity entity = new ExecutionTradeEntity();

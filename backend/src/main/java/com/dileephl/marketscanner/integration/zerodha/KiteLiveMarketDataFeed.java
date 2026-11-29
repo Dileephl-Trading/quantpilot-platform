@@ -36,16 +36,20 @@ import java.util.function.Consumer;
 /** Read-only Kite WebSocket client with reconnect and stale-feed protection. */
 @Component
 public class KiteLiveMarketDataFeed implements LiveMarketDataFeed {
+
     private static final ZoneOffset INDIA_OFFSET = ZoneOffset.ofHoursMinutes(5, 30);
+
     private final KiteConnectProperties properties;
     private final KiteAuthService authService;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private final AtomicReference<WebSocket> socket = new AtomicReference<>();
     private final AtomicLong connectionGeneration = new AtomicLong();
+
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "kite-feed-health"); thread.setDaemon(true); return thread;
     });
+
     private final Map<Long, BigDecimal> latestPrices = new ConcurrentHashMap<>();
     private volatile Set<Long> activeTokens = Set.of();
     private volatile Consumer<LiveMarketTick> activeConsumer;
@@ -62,7 +66,9 @@ public class KiteLiveMarketDataFeed implements LiveMarketDataFeed {
         scheduler.scheduleWithFixedDelay(this::checkStale, 5, 5, TimeUnit.SECONDS);
     }
 
-    @Override public String providerName() { return "ZERODHA_KITE"; }
+    @Override public String providerName() {
+        return "ZERODHA_KITE";
+    }
 
     @Override
     public synchronized void start(Set<Long> instrumentTokens, Consumer<LiveMarketTick> tickConsumer) {
@@ -72,7 +78,8 @@ public class KiteLiveMarketDataFeed implements LiveMarketDataFeed {
         if (instrumentTokens.size() > capacity) {
             throw new IllegalArgumentException("The live watchlist is limited to " + capacity + " symbols");
         }
-        stop(); activeTokens = Set.copyOf(instrumentTokens); activeConsumer = tickConsumer;
+        stop();
+        activeTokens = Set.copyOf(instrumentTokens); activeConsumer = tickConsumer;
         subscribedInstruments = activeTokens.size(); latestPrices.clear(); lastError = null;
         openSocket(connectionGeneration.incrementAndGet());
     }
@@ -120,6 +127,7 @@ public class KiteLiveMarketDataFeed implements LiveMarketDataFeed {
     }
 
     private final class Listener implements WebSocket.Listener {
+
         private final long generation; private final Set<Long> tokens; private final Consumer<LiveMarketTick> consumer;
         private final ByteArrayOutputStream fragments = new ByteArrayOutputStream();
         private Listener(long generation, Set<Long> tokens, Consumer<LiveMarketTick> consumer) { this.generation = generation; this.tokens = tokens; this.consumer = consumer; }
@@ -153,7 +161,8 @@ public class KiteLiveMarketDataFeed implements LiveMarketDataFeed {
                     scheduleReconnect(generation, "Kite live feed returned an error");
                 }
             }
-            webSocket.request(1); return CompletableFuture.completedFuture(null);
+            webSocket.request(1);
+            return CompletableFuture.completedFuture(null);
         }
 
         @Override public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {

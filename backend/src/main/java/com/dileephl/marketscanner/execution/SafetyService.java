@@ -10,6 +10,7 @@ import com.dileephl.marketscanner.config.TradingMode;
 /** Central emergency-stop boundary shared by previews, paper intents and broker routing. */
 @Service
 public class SafetyService {
+
     private final TradingProfileService profiles;
     private final AuditTrailService audit;
     private final ObjectProvider<BrokerOrderExecutionService> execution;

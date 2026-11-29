@@ -7,6 +7,7 @@ import java.util.List;
 
 /** Calculates realised gross P&L from broker-confirmed entry and exit fills. */
 final class ExecutionPnlCalculator {
+
     private static final int SCALE = 8;
 
     private ExecutionPnlCalculator() { }

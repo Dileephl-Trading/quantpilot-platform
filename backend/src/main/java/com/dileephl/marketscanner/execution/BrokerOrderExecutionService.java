@@ -24,6 +24,7 @@ import org.springframework.data.domain.PageRequest;
 /** Safety boundary: no broker call is possible unless LIVE mode and the explicit flag are enabled. */
 @Service
 public class BrokerOrderExecutionService {
+
     private final TradingProfileService profiles;
     private final ExecutionPreviewService previews;
     private final KiteOrderExecutionProvider provider;
@@ -158,18 +159,21 @@ public class BrokerOrderExecutionService {
         requireLiveForProtective();
         return provider.positions();
     }
+
     @Transactional
     public BrokerOrderResponse status(String orderId) {
         requireLive();
         requireTracked(orderId);
         return persist(provider.status(orderId), "BROKER_ORDER_STATUS_RECONCILED");
     }
+
     @Transactional
     public BrokerOrderResponse cancel(String orderId) {
         requireLive();
         requireTracked(orderId);
         return persist(provider.cancel(orderId), "BROKER_ORDER_CANCEL_REQUESTED");
     }
+
     @Transactional
     public BrokerOrderResponse modify(String orderId, BrokerOrderRequest request) {
         requireLive();
@@ -178,6 +182,7 @@ public class BrokerOrderExecutionService {
         validateRisk(request);
         return persist(provider.modify(orderId, request), "BROKER_ORDER_MODIFY_REQUESTED");
     }
+
     @Transactional
     public java.util.List<BrokerOrderResponse> cancelOpenOrders() {
         if (profiles.current().mode() != TradingMode.LIVE) {

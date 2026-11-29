@@ -11,10 +11,17 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/audit")
 public class AuditController {
+
     private final AuditTrailService audit;
-    public AuditController(AuditTrailService audit) { this.audit = audit; }
+
+    public AuditController(AuditTrailService audit) {
+        this.audit = audit;
+    }
+
     @GetMapping("/events")
-    public List<AuditEventView> events(@RequestParam(defaultValue = "100") int limit) { return audit.recent(limit); }
+    public List<AuditEventView> events(@RequestParam(defaultValue = "100") int limit) {
+        return audit.recent(limit);
+    }
 
     @GetMapping("/events/page")
     public PagedResponse<AuditEventView> eventPage(

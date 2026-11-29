@@ -17,12 +17,15 @@ import java.time.Duration;
  * passed to the signal engine.
  */
 public final class FiveMinuteCandleAggregator {
+
     private final Duration interval;
     private final Map<String, CandleState> activeCandles = new HashMap<>();
     private final Map<String, OffsetDateTime> lastTickTimestamps = new HashMap<>();
     private final Set<String> seenTicks = new HashSet<>();
 
-    public FiveMinuteCandleAggregator() { this(Duration.ofMinutes(5)); }
+    public FiveMinuteCandleAggregator() {
+        this(Duration.ofMinutes(5));
+    }
 
     public FiveMinuteCandleAggregator(Duration interval) {
         if (interval == null || interval.isZero() || interval.isNegative() || interval.toSeconds() % 60 != 0) {

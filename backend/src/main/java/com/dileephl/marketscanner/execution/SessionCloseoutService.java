@@ -21,6 +21,7 @@ import java.util.List;
  */
 @Service
 public class SessionCloseoutService {
+
     private final MarketSessionService sessions;
     private final TradingProfileService profiles;
     private final KiteConnectProperties kite;

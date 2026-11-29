@@ -4,7 +4,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
 final class BrokerOrderFingerprint {
-    private BrokerOrderFingerprint() { }
+
+    private BrokerOrderFingerprint() {}
+
     static String of(BrokerOrderRequest request) {
         String value = String.join("|", String.valueOf(request.symbol()), String.valueOf(request.side()),
                 String.valueOf(request.quantity()), String.valueOf(request.orderType()), String.valueOf(request.price()),

@@ -11,6 +11,7 @@ import java.util.UUID;
 @Entity(name = "paper_trade")
 @Table(name = "paper_trade")
 class PaperTradeEntity {
+
     @Id
     private UUID id;
 

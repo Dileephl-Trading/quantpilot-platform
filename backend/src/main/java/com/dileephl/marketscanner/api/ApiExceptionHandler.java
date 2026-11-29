@@ -10,7 +10,9 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
     @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
+
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     Map<String, Object> invalidRequest(RuntimeException exception) {
         return Map.of("timestamp", OffsetDateTime.now().toString(), "message", exception.getMessage());

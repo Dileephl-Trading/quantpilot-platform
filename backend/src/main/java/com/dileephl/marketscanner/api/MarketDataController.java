@@ -24,6 +24,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/market-data")
 public class MarketDataController {
+
     private final MarketInstrumentService marketInstrumentService;
     private final MarketDataProvider marketDataProvider;
     private final MarketSessionService marketSessionService;

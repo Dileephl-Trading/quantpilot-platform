@@ -24,6 +24,7 @@ import java.util.List;
 /** Kite order adapter. It is feature-gated and never called while routing is disabled. */
 @Component
 public class KiteOrderExecutionProvider implements OrderExecutionProvider {
+
     private static final ZoneOffset INDIA = ZoneOffset.ofHoursMinutes(5, 30);
     private final KiteConnectProperties properties;
     private final KiteAuthService authService;
@@ -223,10 +224,22 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         }
         return String.join("&", fields);
     }
-    private void add(List<String> f, String key, String value) { f.add(encode(key) + "=" + encode(value)); }
-    private String encode(String value) { return URLEncoder.encode(value, StandardCharsets.UTF_8); }
-    private String defaultValue(String value, String fallback) { return value == null || value.isBlank() ? fallback : value; }
-    private BigDecimal decimalOrNull(JsonNode node) { return node == null || node.isMissingNode() || node.isNull() ? null : node.decimalValue(); }
+    private void add(List<String> f, String key, String value) {
+        f.add(encode(key) + "=" + encode(value));
+    }
+
+    private String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    private String defaultValue(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
+    }
+
+    private BigDecimal decimalOrNull(JsonNode node) {
+        return node == null || node.isMissingNode() || node.isNull() ? null : node.decimalValue();
+    }
+
     private OffsetDateTime parseTimestamp(String value) {
         if (value == null || value.isBlank()) return now();
         try { return OffsetDateTime.parse(value).withOffsetSameInstant(INDIA); }
@@ -239,8 +252,15 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         }
         return now();
     }
-    private OffsetDateTime now() { return OffsetDateTime.now(INDIA); }
-    private void requireRoutingEnabled() { if (!properties.isOrderRoutingEnabled()) throw new IllegalStateException("Kite order routing is disabled by configuration"); }
+
+    private OffsetDateTime now() {
+        return OffsetDateTime.now(INDIA);
+    }
+
+    private void requireRoutingEnabled() {
+        if (!properties.isOrderRoutingEnabled()) throw new IllegalStateException("Kite order routing is disabled by configuration");
+    }
+
     private void validate(BrokerOrderRequest r) {
         if (r == null || r.symbol() == null || r.symbol().isBlank() || r.side() == null || r.quantity() <= 0) throw new IllegalArgumentException("Symbol, side and positive quantity are required");
         String orderType = r.orderType() == null ? "" : r.orderType().trim().toUpperCase();

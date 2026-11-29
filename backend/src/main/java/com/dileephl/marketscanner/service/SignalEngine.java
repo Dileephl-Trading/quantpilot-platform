@@ -10,6 +10,7 @@ import java.util.List;
 
 @Component
 public class SignalEngine {
+
     private final ScannerProperties properties;
 
     public SignalEngine(ScannerProperties properties) {

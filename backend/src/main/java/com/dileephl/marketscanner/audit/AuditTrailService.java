@@ -10,8 +10,10 @@ import java.time.ZoneOffset;
 
 @Service
 public class AuditTrailService {
+
     private static final ZoneOffset INDIA_OFFSET = ZoneOffset.ofHoursMinutes(5, 30);
     private static final int MAX_PAGE_SIZE = 50;
+
     private final AuditEventRepository events;
 
     public AuditTrailService(AuditEventRepository events) { this.events = events; }
@@ -23,7 +25,7 @@ public class AuditTrailService {
 
     @Transactional(readOnly = true)
     public java.util.List<AuditEventView> recent(int limit) {
-        int safeLimit = Math.max(1, Math.min(limit, 200));
+        int safeLimit = Math.clamp(limit, 1, 200);
         return events.findByOccurredAtGreaterThanEqualOrderByOccurredAtDesc(
                         OffsetDateTime.now(INDIA_OFFSET).minusDays(7), PageRequest.of(0, safeLimit))
                 .map(AuditEventEntity::view).getContent();
@@ -32,7 +34,7 @@ public class AuditTrailService {
     @Transactional(readOnly = true)
     public PagedResponse<AuditEventView> recentPage(int page, int pageSize) {
         int safePage = Math.max(0, page);
-        int safePageSize = Math.max(1, Math.min(pageSize, MAX_PAGE_SIZE));
+        int safePageSize = Math.clamp(pageSize, 1, MAX_PAGE_SIZE);
         return PagedResponse.from(events.findByOccurredAtGreaterThanEqualOrderByOccurredAtDesc(
                 OffsetDateTime.now(INDIA_OFFSET).minusDays(7), PageRequest.of(safePage, safePageSize)), AuditEventEntity::view);
     }

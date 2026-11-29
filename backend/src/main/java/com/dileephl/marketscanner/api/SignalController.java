@@ -17,9 +17,12 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/signals")
 public class SignalController {
+
     private final SignalEngine signalEngine;
 
-    public SignalController(SignalEngine signalEngine) { this.signalEngine = signalEngine; }
+    public SignalController(SignalEngine signalEngine) {
+        this.signalEngine = signalEngine;
+    }
 
     @PostMapping("/evaluate")
     public ResponseEntity<TradeSignal> evaluate(@Valid @RequestBody SignalEvaluationRequest request) {

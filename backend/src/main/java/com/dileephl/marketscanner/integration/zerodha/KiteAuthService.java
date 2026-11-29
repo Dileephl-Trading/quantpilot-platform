@@ -27,6 +27,7 @@ import java.util.Base64;
 
 @Service
 public class KiteAuthService {
+
     private static final short SESSION_ID = 1;
     private static final String CONNECTED = "CONNECTED";
     private static final String EXPIRED = "EXPIRED";

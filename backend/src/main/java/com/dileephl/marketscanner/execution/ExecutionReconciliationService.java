@@ -6,10 +6,10 @@ import com.dileephl.marketscanner.integration.zerodha.KiteConnectProperties;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-
 /** Polls broker orders because a local-only deployment cannot receive Kite postbacks. */
 @Service
 public class ExecutionReconciliationService {
+
     private final TradingProfileService profiles;
     private final KiteConnectProperties properties;
     private final ExecutionRequestRepository requests;

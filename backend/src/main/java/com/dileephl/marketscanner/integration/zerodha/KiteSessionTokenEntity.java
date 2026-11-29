@@ -9,6 +9,7 @@ import java.time.Instant;
 @Entity
 @Table(name = "zerodha_session_token")
 public class KiteSessionTokenEntity {
+
     @Id
     private Short id;
 
@@ -33,7 +34,7 @@ public class KiteSessionTokenEntity {
     @Column(name = "last_validated_at")
     private Instant lastValidatedAt;
 
-    protected KiteSessionTokenEntity() { }
+    protected KiteSessionTokenEntity() {}
 
     public KiteSessionTokenEntity(Short id, String encryptedAccessToken, Instant expiresAt, Instant now) {
         this.id = id;
@@ -45,19 +46,59 @@ public class KiteSessionTokenEntity {
         this.status = "CONNECTED";
     }
 
-    public Short getId() { return id; }
-    public String getEncryptedAccessToken() { return encryptedAccessToken; }
-    public Instant getExpiresAt() { return expiresAt; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getUpdatedAt() { return updatedAt; }
-    public String getStatus() { return status; }
-    public Instant getConnectedAt() { return connectedAt; }
-    public Instant getLastValidatedAt() { return lastValidatedAt; }
+    public Short getId() {
+        return id;
+    }
 
-    public void setEncryptedAccessToken(String value) { encryptedAccessToken = value; }
-    public void setExpiresAt(Instant value) { expiresAt = value; }
-    public void setUpdatedAt(Instant value) { updatedAt = value; }
-    public void setStatus(String value) { status = value; }
-    public void setConnectedAt(Instant value) { connectedAt = value; }
-    public void setLastValidatedAt(Instant value) { lastValidatedAt = value; }
+    public String getEncryptedAccessToken() {
+        return encryptedAccessToken;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public Instant getConnectedAt() {
+        return connectedAt;
+    }
+
+    public Instant getLastValidatedAt() {
+        return lastValidatedAt;
+    }
+
+    public void setEncryptedAccessToken(String value) {
+        encryptedAccessToken = value;
+    }
+
+    public void setExpiresAt(Instant value) {
+        expiresAt = value;
+    }
+
+    public void setUpdatedAt(Instant value) {
+        updatedAt = value;
+    }
+
+    public void setStatus(String value) {
+        status = value;
+    }
+
+    public void setConnectedAt(Instant value) {
+        connectedAt = value;
+    }
+
+    public void setLastValidatedAt(Instant value) {
+        lastValidatedAt = value;
+    }
 }

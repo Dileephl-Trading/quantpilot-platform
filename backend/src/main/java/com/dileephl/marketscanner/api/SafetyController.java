@@ -7,11 +7,17 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/safety")
 public class SafetyController {
+
     private final SafetyService safety;
-    public SafetyController(SafetyService safety) { this.safety = safety; }
+
+    public SafetyController(SafetyService safety) {
+        this.safety = safety;
+    }
 
     @GetMapping("/status")
-    public ResponseEntity<SafetyService.SafetyState> status() { return ResponseEntity.ok(safety.state()); }
+    public ResponseEntity<SafetyService.SafetyState> status() {
+        return ResponseEntity.ok(safety.state());
+    }
 
     @PostMapping("/kill-switch/enable")
     public ResponseEntity<SafetyService.SafetyState> enable(@RequestBody(required = false) ReasonRequest request) {

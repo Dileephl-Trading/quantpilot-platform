@@ -11,8 +11,10 @@ import java.util.List;
 
 @Service
 public class ExecutionPreviewService {
+
     private final TradingProfileService profiles;
     private final PaperTradeService paperTrades;
+
     public ExecutionPreviewService(TradingProfileService profiles, PaperTradeService paperTrades) {
         this.profiles = profiles;
         this.paperTrades = paperTrades;

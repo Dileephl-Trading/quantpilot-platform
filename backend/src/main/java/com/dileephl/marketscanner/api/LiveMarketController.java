@@ -24,32 +24,51 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/live-market")
 public class LiveMarketController {
+
     private final LiveMarketService liveMarketService;
-    public LiveMarketController(LiveMarketService liveMarketService) { this.liveMarketService = liveMarketService; }
+    public LiveMarketController(LiveMarketService liveMarketService) {
+        this.liveMarketService = liveMarketService;
+    }
 
     @PostMapping("/watchlist")
     public ResponseEntity<LiveWatchlistView> addToWatchlist(@Valid @RequestBody AddWatchlistRequest request) {
         return ResponseEntity.ok(liveMarketService.addToWatchlist(request.instrumentToken()));
     }
-    @GetMapping("/watchlist") public ResponseEntity<List<LiveWatchlistView>> watchlist() { return ResponseEntity.ok(liveMarketService.watchlist()); }
+
+    @GetMapping("/watchlist") public ResponseEntity<List<LiveWatchlistView>> watchlist() {
+        return ResponseEntity.ok(liveMarketService.watchlist());
+    }
+
     @DeleteMapping("/watchlist/{instrumentToken}")
     public ResponseEntity<Void> removeFromWatchlist(@PathVariable long instrumentToken) {
         liveMarketService.removeFromWatchlist(instrumentToken);
         return ResponseEntity.noContent().build();
     }
+
     @PostMapping("/watchlist/groups/{group}")
     public ResponseEntity<List<LiveWatchlistView>> addGroup(@PathVariable String group) {
         return ResponseEntity.ok(liveMarketService.addGroup(group));
     }
-    @PostMapping("/start") public ResponseEntity<LiveFeedStatus> start() { return ResponseEntity.ok(liveMarketService.start()); }
-    @PostMapping("/stop") public ResponseEntity<LiveFeedStatus> stop() { return ResponseEntity.ok(liveMarketService.stop()); }
-    @GetMapping("/status") public ResponseEntity<LiveFeedStatus> status() { return ResponseEntity.ok(liveMarketService.status()); }
+
+    @PostMapping("/start") public ResponseEntity<LiveFeedStatus> start() {
+        return ResponseEntity.ok(liveMarketService.start());
+    }
+
+    @PostMapping("/stop") public ResponseEntity<LiveFeedStatus> stop() {
+        return ResponseEntity.ok(liveMarketService.stop());
+    }
+
+    @GetMapping("/status") public ResponseEntity<LiveFeedStatus> status() {
+        return ResponseEntity.ok(liveMarketService.status());
+    }
+
     @GetMapping("/signals") public ResponseEntity<List<LiveSignalView>> signals(
             @RequestParam(required = false) String symbol,
             @RequestParam(required = false) String type,
             @RequestParam(defaultValue = "25") int limit) {
         return ResponseEntity.ok(liveMarketService.recentSignals(symbol, type, limit));
     }
+
     @GetMapping("/signals/page") public ResponseEntity<PagedResponse<LiveSignalView>> signalPage(
             @RequestParam(required = false) String symbol,
             @RequestParam(required = false) String type,
@@ -57,12 +76,17 @@ public class LiveMarketController {
             @RequestParam(defaultValue = "10") int pageSize) {
         return ResponseEntity.ok(liveMarketService.currentSignalsPage(symbol, type, page, pageSize));
     }
-    @GetMapping("/candles") public ResponseEntity<List<LiveCandleView>> candles() { return ResponseEntity.ok(liveMarketService.recentCandles()); }
+
+    @GetMapping("/candles") public ResponseEntity<List<LiveCandleView>> candles() {
+        return ResponseEntity.ok(liveMarketService.recentCandles());
+    }
+
     @GetMapping("/candles/page") public ResponseEntity<PagedResponse<LiveCandleView>> candlePage(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int pageSize) {
         return ResponseEntity.ok(liveMarketService.currentCandlesPage(page, pageSize));
     }
+
     @GetMapping("/verifications/page")
     public ResponseEntity<PagedResponse<com.dileephl.marketscanner.live.SignalVerificationView>> verificationPage(
             @RequestParam(defaultValue = "7") int days,
@@ -74,7 +98,7 @@ public class LiveMarketController {
     @GetMapping("/history")
     public ResponseEntity<Map<String, Object>> history(@RequestParam(defaultValue = "7") int days) {
         return ResponseEntity.ok(Map.of(
-                "days", Math.max(1, Math.min(days, 7)),
+                "days", Math.clamp(days, 1, 7),
                 "watchSetups", liveMarketService.historyCandles(days)));
     }
 

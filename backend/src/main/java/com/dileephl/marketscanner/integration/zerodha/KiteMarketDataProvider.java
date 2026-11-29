@@ -27,6 +27,7 @@ import java.util.zip.GZIPInputStream;
 
 @Component
 public class KiteMarketDataProvider implements MarketDataProvider {
+
     private static final DateTimeFormatter KITE_CANDLE_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssZ");
     private final KiteConnectProperties properties;
     private final KiteAuthService kiteAuthService;
@@ -46,7 +47,9 @@ public class KiteMarketDataProvider implements MarketDataProvider {
     }
 
     @Override
-    public String providerName() { return "ZERODHA_KITE"; }
+    public String providerName() {
+        return "ZERODHA_KITE";
+    }
 
     @Override
     public List<Candle> historicalCandles(long instrumentToken, CandleInterval interval, OffsetDateTime from, OffsetDateTime to) {

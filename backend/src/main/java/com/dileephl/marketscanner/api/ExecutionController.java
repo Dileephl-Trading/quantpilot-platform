@@ -11,21 +11,34 @@ import org.springframework.web.bind.annotation.RequestHeader;
 @RestController
 @RequestMapping("/api/v1/execution")
 public class ExecutionController {
+
     private final ExecutionPreviewService previews;
     private final BrokerOrderExecutionService orders;
-    public ExecutionController(ExecutionPreviewService previews, BrokerOrderExecutionService orders) { this.previews = previews; this.orders = orders; }
+
+    public ExecutionController(ExecutionPreviewService previews, BrokerOrderExecutionService orders) {
+        this.previews = previews; this.orders = orders;
+    }
+
     @PostMapping("/preview")
-    public OrderPreview preview(@RequestBody ExecutionPreviewService.OrderRequest request) { return previews.preview(request); }
+    public OrderPreview preview(@RequestBody ExecutionPreviewService.OrderRequest request) {
+        return previews.preview(request);
+    }
 
     @PostMapping("/orders")
     public BrokerOrderResponse place(@RequestHeader("Idempotency-Key") String idempotencyKey,
-                                     @RequestBody BrokerOrderRequest request) { return orders.place(idempotencyKey, request); }
+                                     @RequestBody BrokerOrderRequest request) {
+        return orders.place(idempotencyKey, request);
+    }
 
     @GetMapping("/orders/{orderId}")
-    public BrokerOrderResponse status(@PathVariable String orderId) { return orders.status(orderId); }
+    public BrokerOrderResponse status(@PathVariable String orderId) {
+        return orders.status(orderId);
+    }
 
     @GetMapping("/orders")
-    public java.util.List<BrokerOrderResponse> trackedOrders() { return orders.trackedOrders(); }
+    public java.util.List<BrokerOrderResponse> trackedOrders() {
+        return orders.trackedOrders();
+    }
 
     @GetMapping("/orders/page")
     public PagedResponse<com.dileephl.marketscanner.execution.ExecutionOrderView> orderPage(
@@ -49,10 +62,14 @@ public class ExecutionController {
     }
 
     @DeleteMapping("/orders/{orderId}")
-    public BrokerOrderResponse cancel(@PathVariable String orderId) { return orders.cancel(orderId); }
+    public BrokerOrderResponse cancel(@PathVariable String orderId) {
+        return orders.cancel(orderId);
+    }
 
     @PutMapping("/orders/{orderId}")
-    public BrokerOrderResponse modify(@PathVariable String orderId, @RequestBody BrokerOrderRequest request) { return orders.modify(orderId, request); }
+    public BrokerOrderResponse modify(@PathVariable String orderId, @RequestBody BrokerOrderRequest request) {
+        return orders.modify(orderId, request);
+    }
 
     @PostMapping("/orders/reconcile")
     public java.util.List<BrokerOrderResponse> reconcile() {

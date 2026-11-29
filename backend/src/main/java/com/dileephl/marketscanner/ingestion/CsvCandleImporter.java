@@ -11,6 +11,7 @@ import java.util.List;
 
 /** Imports locally recorded candle files; no API key or internet connection is needed. */
 public final class CsvCandleImporter {
+
     public List<Candle> read(Path path) throws IOException {
         try (var lines = Files.lines(path)) {
             return lines

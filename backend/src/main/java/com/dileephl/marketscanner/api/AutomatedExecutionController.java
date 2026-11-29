@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/automation")
 public class AutomatedExecutionController {
+
     private final AutomatedExecutionService automation;
     private final LiveExecutionPreflightService preflight;
 
@@ -19,11 +20,17 @@ public class AutomatedExecutionController {
     }
 
     @GetMapping("/status")
-    public AutomatedExecutionService.AutomatedStatus status() { return automation.status(); }
+    public AutomatedExecutionService.AutomatedStatus status() {
+        return automation.status();
+    }
 
     @GetMapping("/preflight")
-    public LiveExecutionPreflightService.Preflight preflight() { return preflight.run(); }
+    public LiveExecutionPreflightService.Preflight preflight() {
+        return preflight.run();
+    }
 
     @PostMapping("/recover")
-    public AutomatedExecutionService.AutomatedStatus recover() { return automation.recoverAfterReconciliation(); }
+    public AutomatedExecutionService.AutomatedStatus recover() {
+        return automation.recoverAfterReconciliation();
+    }
 }

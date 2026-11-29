@@ -7,13 +7,25 @@ import java.util.UUID;
 @Entity
 @Table(name = "execution_order_event")
 class ExecutionOrderEventEntity {
+
     @Id private UUID id;
-    @Column(nullable = false, length = 64) private String orderId;
-    @Column(nullable = false, length = 24) private String status;
-    @Column(nullable = false) private long filledQuantity;
-    @Column(precision = 19, scale = 4) private java.math.BigDecimal averagePrice;
-    @Column(nullable = false, columnDefinition = "TEXT") private String message;
-    @Column(nullable = false) private OffsetDateTime observedAt;
+    @Column(nullable = false, length = 64)
+    private String orderId;
+
+    @Column(nullable = false, length = 24)
+    private String status;
+
+    @Column(nullable = false)
+    private long filledQuantity;
+
+    @Column(precision = 19, scale = 4)
+    private java.math.BigDecimal averagePrice;
+
+    @Column(nullable = false, columnDefinition = "TEXT")
+    private String message;
+
+    @Column(nullable = false)
+    private OffsetDateTime observedAt;
 
     protected ExecutionOrderEventEntity() { }
 

@@ -11,6 +11,7 @@ import java.util.UUID;
 @Entity
 @Table(name = "audit_event")
 class AuditEventEntity {
+
     @Id
     private UUID id;
 

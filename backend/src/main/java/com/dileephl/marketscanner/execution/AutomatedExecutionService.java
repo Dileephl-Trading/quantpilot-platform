@@ -30,6 +30,7 @@ import java.util.stream.Collectors;
  */
 @Service
 public class AutomatedExecutionService {
+
     private static final ZoneOffset INDIA = ZoneOffset.ofHoursMinutes(5, 30);
     private static final List<String> OPEN_STATUSES = List.of("PENDING", "OPEN", "PARTIALLY_FILLED");
 

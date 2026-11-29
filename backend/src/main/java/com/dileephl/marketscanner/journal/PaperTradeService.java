@@ -18,6 +18,7 @@ import java.util.UUID;
 
 @Service
 public class PaperTradeService {
+
     private static final ZoneId MARKET_ZONE = ZoneId.of("Asia/Kolkata");
     private final PaperTradeRepository trades;
     private final TradingProfileService profiles;

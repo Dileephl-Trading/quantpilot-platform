@@ -8,7 +8,9 @@ import java.math.BigDecimal;
 
 @Service
 public class TradingProfileService {
+
     private static final long PROFILE_ID = 1L;
+
     private final TradingProfileRepository repository;
     private final AuditTrailService auditTrail;
     private final KiteConnectProperties kiteProperties;

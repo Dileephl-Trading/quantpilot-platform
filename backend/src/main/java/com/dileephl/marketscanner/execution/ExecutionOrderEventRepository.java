@@ -5,5 +5,6 @@ import java.util.UUID;
 import java.util.List;
 
 interface ExecutionOrderEventRepository extends JpaRepository<ExecutionOrderEventEntity, UUID> {
+
     List<ExecutionOrderEventEntity> findByOrderIdOrderByObservedAtDesc(String orderId);
 }

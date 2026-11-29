@@ -18,9 +18,11 @@ import java.util.Optional;
  */
 @Component
 public class KiteSessionTokenStore {
+
     private static final int KEY_BYTES = 32;
     private static final int IV_BYTES = 12;
     private static final int TAG_BITS = 128;
+
     private final JdbcTemplate jdbcTemplate;
     private final KiteConnectProperties properties;
     private final SecureRandom secureRandom = new SecureRandom();

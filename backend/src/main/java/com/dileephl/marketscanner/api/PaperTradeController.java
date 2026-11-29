@@ -16,10 +16,13 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/paper-trades")
 public class PaperTradeController {
+
     private static final ZoneId MARKET_ZONE = ZoneId.of("Asia/Kolkata");
     private final PaperTradeService trades;
 
-    public PaperTradeController(PaperTradeService trades) { this.trades = trades; }
+    public PaperTradeController(PaperTradeService trades) {
+        this.trades = trades;
+    }
 
     @GetMapping
     public List<PaperTradeView> list(@RequestParam(required = false) LocalDate tradeDate) {

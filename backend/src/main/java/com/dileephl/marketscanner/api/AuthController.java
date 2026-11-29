@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
+
     private final AuthenticationManager authenticationManager;
     private final SecurityContextRepository securityContextRepository;
     private final QuantPilotSecurityProperties securityProperties;
@@ -129,6 +130,5 @@ public class AuthController {
         }
     }
 
-    public record ErrorView(String error, String message) {
-    }
+    public record ErrorView(String error, String message) {}
 }

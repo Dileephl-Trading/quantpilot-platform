@@ -16,6 +16,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableConfigurationProperties({KiteConnectProperties.class, MarketSessionProperties.class, ScannerProperties.class,
         AutomatedExecutionProperties.class, QuantPilotSecurityProperties.class, LiveExecutionProperties.class})
 public class MarketSignalScannerApplication {
+
     public static void main(String[] args) {
         SpringApplication.run(MarketSignalScannerApplication.class, args);
     }

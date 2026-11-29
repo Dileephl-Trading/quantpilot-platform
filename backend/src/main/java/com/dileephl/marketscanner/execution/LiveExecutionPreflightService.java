@@ -16,6 +16,7 @@ import java.util.List;
 
 @Service
 public class LiveExecutionPreflightService {
+
     private static final ZoneOffset INDIA = ZoneOffset.ofHoursMinutes(5, 30);
 
     private final TradingProfileService profiles;
@@ -72,6 +73,7 @@ public class LiveExecutionPreflightService {
         return new Check(name, passed, passed ? "ok" : failureReason);
     }
 
-    public record Preflight(boolean ready, List<Check> checks) { }
-    public record Check(String name, boolean passed, String detail) { }
+    public record Preflight(boolean ready, List<Check> checks) {}
+
+    public record Check(String name, boolean passed, String detail) {}
 }

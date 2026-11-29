@@ -9,17 +9,24 @@ import org.springframework.data.repository.query.Param;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 interface PaperTradeRepository extends JpaRepository<PaperTradeEntity, UUID> {
+
     List<PaperTradeEntity> findByTradeDateOrderByCreatedAtDesc(LocalDate tradeDate);
+
     long countByTradeDate(LocalDate tradeDate);
+
     long countByStatus(TradeStatus status);
+
     List<PaperTradeEntity> findByStatusIn(Collection<TradeStatus> statuses);
+
     boolean existsByTradeDateAndSymbolAndStatusIn(LocalDate tradeDate, String symbol, Collection<TradeStatus> statuses);
-    java.util.Optional<PaperTradeEntity> findTopByTradeDateOrderByCreatedAtDesc(LocalDate tradeDate);
+
+    Optional<PaperTradeEntity> findTopByTradeDateOrderByCreatedAtDesc(LocalDate tradeDate);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from paper_trade p where p.id = :id")
-    java.util.Optional<PaperTradeEntity> findByIdForUpdate(@Param("id") UUID id);
+    Optional<PaperTradeEntity> findByIdForUpdate(@Param("id") UUID id);
 }

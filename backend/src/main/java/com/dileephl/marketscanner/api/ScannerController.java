@@ -15,8 +15,12 @@ import java.util.Set;
 @RestController
 @RequestMapping("/api/v1/scanner")
 public class ScannerController {
+
     private final ScannerProperties properties;
-    public ScannerController(ScannerProperties properties) { this.properties = properties; }
+
+    public ScannerController(ScannerProperties properties) {
+        this.properties = properties;
+    }
 
     @GetMapping("/config")
     public ResponseEntity<ScannerConfigView> config() {

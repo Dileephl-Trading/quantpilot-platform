@@ -20,8 +20,10 @@ import java.util.Locale;
  */
 @Service
 public class LiveOrderRiskService {
+
     private static final ZoneId INDIA = ZoneId.of("Asia/Kolkata");
     private static final List<String> COUNTED_STATUSES = List.of("PENDING", "OPEN", "PARTIALLY_FILLED", "COMPLETE", "UNKNOWN");
+
     private final TradingProfileService profiles;
     private final ExecutionRequestRepository requests;
     private final OrderExecutionProvider provider;

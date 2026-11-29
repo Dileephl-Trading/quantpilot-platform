@@ -8,37 +8,96 @@ import java.util.UUID;
 @Entity
 @Table(name = "execution_request")
 class ExecutionRequestEntity {
+
     @Id private UUID id;
-    @Column(name = "idempotency_key", nullable = false, unique = true, length = 128) private String idempotencyKey;
-    @Column(nullable = false, length = 64) private String orderId;
-    @Column(nullable = false, length = 64) private String symbol;
-    @Column(nullable = false, length = 8) private String side;
-    @Column(nullable = false) private long quantity;
-    @Column(nullable = false) private String status;
+    @Column(name = "idempotency_key", nullable = false, unique = true, length = 128)
+    private String idempotencyKey;
+
+    @Column(nullable = false, length = 64)
+    private String orderId;
+
+    @Column(nullable = false, length = 64)
+    private String symbol;
+
+    @Column(nullable = false, length = 8)
+    private String side;
+
+    @Column(nullable = false)
+    private long quantity;
+
+    @Column(nullable = false)
+    private String status;
+
     private long filledQuantity;
-    @Column(precision = 19, scale = 4) private BigDecimal averagePrice;
-    @Column(length = 16) private String orderType;
-    @Column(precision = 19, scale = 4) private BigDecimal price;
-    @Column(precision = 19, scale = 4) private BigDecimal triggerPrice;
-    @Column(precision = 19, scale = 4) private BigDecimal stopPrice;
-    @Column(length = 64) private String requestFingerprint;
-    @Column(length = 16) private String product;
-    @Column(length = 16) private String exchange;
-    @Column(length = 16) private String validity;
-    @Column(nullable = false) private boolean protective;
-    @Column(name = "exit_role", nullable = false, length = 16) private String exitRole;
-    @Column(length = 64) private String parentOrderId;
-    @Column(nullable = false, columnDefinition = "TEXT") private String message;
-    @Column(nullable = false) private OffsetDateTime createdAt;
-    @Column(nullable = false) private OffsetDateTime updatedAt;
-    @Column(name = "exit_average_price", precision = 19, scale = 4) private BigDecimal exitAveragePrice;
-    @Column(name = "exit_filled_quantity", nullable = false) private long exitFilledQuantity;
-    @Column(name = "realised_pnl", precision = 19, scale = 4) private BigDecimal realisedPnl;
-    @Column(name = "broker_realised_pnl", precision = 19, scale = 4) private BigDecimal brokerRealisedPnl;
-    @Column(name = "pnl_source", length = 32) private String pnlSource;
-    @Column(name = "exit_completed_at") private OffsetDateTime exitCompletedAt;
-    @Column(name = "pnl_updated_at") private OffsetDateTime pnlUpdatedAt;
-    protected ExecutionRequestEntity() { }
+
+    @Column(precision = 19, scale = 4)
+    private BigDecimal averagePrice;
+
+    @Column(length = 16)
+    private String orderType;
+
+    @Column(precision = 19, scale = 4)
+    private BigDecimal price;
+
+    @Column(precision = 19, scale = 4)
+    private BigDecimal triggerPrice;
+
+    @Column(precision = 19, scale = 4)
+    private BigDecimal stopPrice;
+
+    @Column(length = 64) private
+    String requestFingerprint;
+
+    @Column(length = 16) private
+    String product;
+
+    @Column(length = 16) private
+    String exchange;
+
+    @Column(length = 16)
+    private String validity;
+
+    @Column(nullable = false)
+    private boolean protective;
+
+    @Column(name = "exit_role", nullable = false, length = 16)
+    private String exitRole;
+
+    @Column(length = 64)
+    private String parentOrderId;
+
+    @Column(nullable = false, columnDefinition = "TEXT")
+    private String message;
+
+    @Column(nullable = false)
+    private OffsetDateTime createdAt;
+
+    @Column(nullable = false)
+    private OffsetDateTime updatedAt;
+
+    @Column(name = "exit_average_price", precision = 19, scale = 4)
+    private BigDecimal exitAveragePrice;
+
+    @Column(name = "exit_filled_quantity", nullable = false)
+    private long exitFilledQuantity;
+
+    @Column(name = "realised_pnl", precision = 19, scale = 4)
+    private BigDecimal realisedPnl;
+
+    @Column(name = "broker_realised_pnl", precision = 19, scale = 4)
+    private BigDecimal brokerRealisedPnl;
+
+    @Column(name = "pnl_source", length = 32)
+    private String pnlSource;
+
+    @Column(name = "exit_completed_at")
+    private OffsetDateTime exitCompletedAt;
+
+    @Column(name = "pnl_updated_at")
+    private OffsetDateTime pnlUpdatedAt;
+
+    protected ExecutionRequestEntity() {}
+
     static ExecutionRequestEntity from(String key, BrokerOrderRequest request, BrokerOrderResponse response) {
         ExecutionRequestEntity e = new ExecutionRequestEntity(); e.id = UUID.randomUUID(); e.idempotencyKey = key;
         e.orderId = response.orderId(); e.symbol = response.symbol() == null ? "" : response.symbol();
@@ -79,6 +138,7 @@ class ExecutionRequestEntity {
         message = response.message() == null ? "" : response.message();
         updatedAt = response.observedAt();
     }
+
     String orderId() { return orderId; }
     String symbol() { return symbol; }
     String side() { return side; }
@@ -104,6 +164,7 @@ class ExecutionRequestEntity {
     BigDecimal brokerRealisedPnl() { return brokerRealisedPnl; }
     String pnlSource() { return pnlSource; }
     OffsetDateTime exitCompletedAt() { return exitCompletedAt; }
+
     void updateOutcome(ExecutionPnlCalculator.Result result, BigDecimal brokerPnl, String source, OffsetDateTime observedAt) {
         if (result != null) {
             exitFilledQuantity = result.matchedQuantity();
@@ -116,12 +177,14 @@ class ExecutionRequestEntity {
         pnlUpdatedAt = observedAt;
         updatedAt = observedAt;
     }
+
     ExecutionOrderView view() {
         return new ExecutionOrderView(orderId, symbol, side, quantity, filledQuantity, averagePrice,
                 status, orderType, price, triggerPrice, stopPrice, protective, exitRole(), parentOrderId,
                 product, exchange, validity, message, createdAt, updatedAt,
                 exitAveragePrice, exitFilledQuantity, realisedPnl, brokerRealisedPnl, pnlSource, exitCompletedAt);
     }
+
     ExecutionOrderHistoryView history(ExecutionRequestEntity stop, ExecutionRequestEntity target) {
         return new ExecutionOrderHistoryView(orderId, symbol, side, quantity, filledQuantity, status, orderType,
                 price, averagePrice,
@@ -133,7 +196,9 @@ class ExecutionRequestEntity {
                 target == null ? null : target.averagePrice(), exitFilledQuantity, exitAveragePrice,
                 realisedPnl, brokerRealisedPnl, pnlSource, exitCompletedAt, message, createdAt, updatedAt);
     }
+
     boolean matches(BrokerOrderRequest request) { return requestFingerprint == null || requestFingerprint.equals(BrokerOrderFingerprint.of(request)); }
+
     BrokerOrderResponse response() { return new BrokerOrderResponse(orderId, symbol.isBlank() ? null : symbol,
             side.isBlank() ? null : OrderSide.valueOf(side), quantity, filledQuantity, averagePrice,
             BrokerOrderStatus.valueOf(status), message, createdAt); }

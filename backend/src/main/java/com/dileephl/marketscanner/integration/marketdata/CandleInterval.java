@@ -4,6 +4,7 @@ import java.time.Duration;
 
 /** Intervals supported by a market-data provider. */
 public enum CandleInterval {
+
     MINUTE("minute", Duration.ofMinutes(1)),
     THREE_MINUTE("3minute", Duration.ofMinutes(3)),
     FIVE_MINUTE("5minute", Duration.ofMinutes(5)),
@@ -25,5 +26,7 @@ public enum CandleInterval {
         return providerValue;
     }
 
-    public Duration candleDuration() { return candleDuration; }
+    public Duration candleDuration() {
+        return candleDuration;
+    }
 }
