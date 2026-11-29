@@ -1,0 +1,11 @@
+.heading { display:flex; justify-content:space-between; align-items:center; gap:16px; margin:24px 0 18px; }
+.panel { margin:0 0 16px; }
+.actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:12px; }
+.fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr)); gap:0 12px; }
+.table-wrap { overflow:auto; }
+table { width:100%; border-collapse:collapse; text-align:left; }
+th,td { padding:11px 12px; border-bottom:1px solid var(--border-hairline); white-space:nowrap; }
+th { color:var(--text-secondary); font-size:.81rem; font-weight:600; }
+tbody tr:hover { background:var(--bg-hover); }
+.gain { color:var(--market-up); } .loss { color:var(--market-down); }
+pre { overflow:auto; max-height:36rem; white-space:pre-wrap; overflow-wrap:anywhere; }

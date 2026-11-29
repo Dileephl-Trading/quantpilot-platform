@@ -1,0 +1,97 @@
+:root, [data-theme="slate"] {
+  color-scheme: dark;
+  --bg-canvas: #0b0e14;
+  --bg-panel: #131822;
+  --bg-panel-elevated: #1a2130;
+  --bg-hover: #20293a;
+  --border-hairline: #242c3d;
+  --border-strong: #334155;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --text-inverse: #0b0e14;
+  --accent-primary: #3b82f6;
+  --accent-primary-hover: #2563eb;
+  --accent-subtle: rgba(59, 130, 246, 0.15);
+  --market-up: #10b981;
+  --market-up-subtle: rgba(16, 185, 129, 0.14);
+  --market-down: #ef4444;
+  --market-down-subtle: rgba(239, 68, 68, 0.14);
+  --status-running: #10b981;
+  --status-warning: #f59e0b;
+  --status-warning-subtle: rgba(245, 158, 11, 0.15);
+  --status-error: #ef4444;
+  --status-paused: #64748b;
+  --chart-strategy-1: #3b82f6;
+  --chart-strategy-2: #14b8a6;
+  --chart-strategy-3: #a855f7;
+  --chart-strategy-4: #f59e0b;
+  --chart-benchmark: #94a3b8;
+  --chart-grid: rgba(148, 163, 184, 0.12);
+}
+
+[data-theme="daylight"] {
+  color-scheme: light;
+  --bg-canvas: #f8fafc;
+  --bg-panel: #ffffff;
+  --bg-panel-elevated: #f1f5f9;
+  --bg-hover: #e2e8f0;
+  --border-hairline: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --text-inverse: #ffffff;
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
+  --accent-subtle: rgba(37, 99, 235, 0.1);
+  --market-up: #059669;
+  --market-up-subtle: rgba(5, 150, 105, 0.12);
+  --market-down: #dc2626;
+  --market-down-subtle: rgba(220, 38, 38, 0.12);
+  --status-running: #059669;
+  --status-warning: #d97706;
+  --status-warning-subtle: rgba(217, 119, 6, 0.12);
+  --status-error: #dc2626;
+  --status-paused: #94a3b8;
+  --chart-strategy-1: #2563eb;
+  --chart-strategy-2: #0d9488;
+  --chart-strategy-3: #7c3aed;
+  --chart-strategy-4: #d97706;
+  --chart-benchmark: #64748b;
+  --chart-grid: rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="cvd"] {
+  color-scheme: dark;
+  --bg-canvas: #0b0e14;
+  --bg-panel: #131822;
+  --bg-panel-elevated: #1a2130;
+  --bg-hover: #20293a;
+  --border-hairline: #242c3d;
+  --border-strong: #334155;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --text-inverse: #0b0e14;
+  --accent-primary: #38bdf8;
+  --accent-primary-hover: #0ea5e9;
+  --accent-subtle: rgba(56, 189, 248, 0.16);
+  --market-up: #0284c7;
+  --market-up-subtle: rgba(2, 132, 199, 0.18);
+  --market-down: #d97706;
+  --market-down-subtle: rgba(217, 119, 6, 0.18);
+  --status-running: #0284c7;
+  --status-warning: #a855f7;
+  --status-warning-subtle: rgba(168, 85, 247, 0.16);
+  --status-error: #f43f5e;
+  --status-paused: #64748b;
+  --chart-strategy-1: #38bdf8;
+  --chart-strategy-2: #f59e0b;
+  --chart-strategy-3: #c084fc;
+  --chart-strategy-4: #2dd4bf;
+  --chart-benchmark: #94a3b8;
+  --chart-grid: rgba(148, 163, 184, 0.12);
+}
+
+.tabular-price { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1, "zero" 1; }

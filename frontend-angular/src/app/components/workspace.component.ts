@@ -1,0 +1,124 @@
+import { CurrencyPipe, DatePipe, JsonPipe } from '@angular/common';
+import { Component, DestroyRef, inject, input, OnInit } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatPaginatorModule } from '@angular/material/paginator';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSelectModule } from '@angular/material/select';
+import { ApiService } from '../core/api.service';
+import { Dataset, Row, Task, Workspace } from '../models/workspace';
+
+interface TableState { rows: Row[]; count: number; page: number; error?: string; }
+
+@Component({
+  selector: 'qp-workspace',
+  imports: [CurrencyPipe, DatePipe, JsonPipe, FormsModule, MatButtonModule, MatCardModule,
+    MatFormFieldModule, MatInputModule, MatPaginatorModule, MatProgressBarModule, MatSelectModule],
+  templateUrl: './workspace.component.html',
+  styleUrl: './workspace.component.scss'
+})
+export class WorkspaceComponent implements OnInit {
+  private readonly api = inject(ApiService);
+  private readonly destroy = inject(DestroyRef);
+  readonly definition = input.required<Workspace>();
+  readonly states: Record<string, TableState> = {};
+  readonly values: Record<string, Row> = {};
+  busy = false;
+  loading = false;
+  error = '';
+  result: unknown;
+  private destroyed = false;
+
+  ngOnInit() {
+    this.destroy.onDestroy(() => { this.destroyed = true; });
+    for (const task of this.definition().tasks ?? []) {
+      this.values[task.label] = { ...task.defaults };
+      if (task.load) void this.loadForm(task);
+    }
+    void this.reload();
+    const refreshMs = this.definition().refreshMs;
+    if (refreshMs) {
+      const timer = window.setInterval(() => { if (!this.busy) void this.reload(); }, refreshMs);
+      this.destroy.onDestroy(() => window.clearInterval(timer));
+    }
+  }
+
+  async loadForm(task: Task) {
+    try { const values = await this.api.request<Row>(task.endpoint);
+      for (const field of task.fields ?? []) {
+        const value = values[field.key];
+        this.values[task.label][field.key] = field.type === 'boolean' && value != null ? String(value) : value;
+      } }
+    catch (error) { this.error = this.message(error); }
+  }
+
+  async reload() {
+    if (this.loading) return;
+    this.loading = true;
+    try { await Promise.all(this.definition().datasets.map(d => this.read(d, this.states[d.endpoint]?.page ?? 0))); }
+    finally { this.loading = false; }
+  }
+
+  async read(dataset: Dataset, page = 0) {
+    const path = dataset.paginated ? dataset.endpoint + (dataset.endpoint.includes('?') ? '&' : '?') + 'page=' + page + '&pageSize=10' : dataset.endpoint;
+    try {
+      const data = await this.api.request<Row[] | Row>(path);
+      const items = Array.isArray(data) ? data : dataset.paginated ? (data['items'] as Row[] ?? []) : [data];
+      this.states[dataset.endpoint] = { rows: items, count: dataset.paginated ? Number((data as Row)['totalElements'] ?? items.length) : items.length, page };
+    } catch (error) { this.states[dataset.endpoint] = { rows: [], count: 0, page, error: this.message(error) }; }
+  }
+
+  async run(task: Task) {
+    if (this.busy || (task.confirm && !window.confirm(task.confirm))) return;
+    this.error = ''; this.result = undefined; this.busy = true;
+    try {
+      const values = this.values[task.label];
+      const body: Row = {};
+      for (const field of task.fields ?? []) {
+        const value = values[field.key];
+        if (value === '' || value === undefined || value === null) {
+          if (field.optional) continue;
+          throw new Error(field.label + ' is required');
+        }
+        if (field.type === 'number' && !Number.isFinite(Number(value))) throw new Error(field.label + ' must be numeric');
+        body[field.key] = field.type === 'number' ? Number(value) : field.type === 'boolean' ? value === true || value === 'true' : value;
+      }
+      let path = task.endpoint;
+      if (task.rowKey) {
+        path = path.replace(':id', encodeURIComponent(String(body[task.rowKey])));
+        delete body[task.rowKey];
+      }
+      if (task.query) {
+        const query = new URLSearchParams();
+        for (const [key, value] of Object.entries(body)) query.set(key, String(value));
+        path += '?' + query;
+      }
+      if (path === 'execution/orders' && task.method === 'POST') {
+        const [profile, broker] = await Promise.all([
+          this.api.request<Row>('profile'), this.api.request<Row>('integrations/zerodha/status')
+        ]);
+        if (profile['mode'] !== 'LIVE' || profile['killSwitchEnabled'] ||
+            broker['executionState'] !== 'CONFIGURED_BUT_GATED' || !broker['accessTokenConfigured']) {
+          throw new Error('Live execution is locked by the current profile or broker configuration');
+        }
+      }
+      const result = await this.api.request<Row>(path, task.method,
+        task.method === 'GET' || !Object.keys(body).length ? undefined : body,
+        path === 'execution/orders' && task.method === 'POST' ? { 'Idempotency-Key': crypto.randomUUID() } : undefined);
+      const url = path === 'integrations/zerodha/login-url' ? result?.['loginUrl'] ?? result?.['url'] : null;
+      if (typeof url === 'string' && !this.destroyed) window.location.assign(url);
+      this.result = result ?? 'Completed';
+      if (task.method !== 'GET') await this.reload();
+    } catch (error) { this.error = this.message(error); }
+    finally { this.busy = false; }
+  }
+  scalar(value: unknown): string { return value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value); }
+  numeric(value: unknown): number | null { return value == null || !Number.isFinite(Number(value)) ? null : Number(value); }
+  date(value: unknown): string | null {
+    return typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
+  }
+  private message(error: unknown) { return error instanceof Error ? error.message : String(error); }
+}

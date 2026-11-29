@@ -1,0 +1,37 @@
+@if (loading()) {
+  <main class="login">Checking session…</main>
+} @else if (!api.authenticated()) {
+  <main class="login">
+    <form class="panel" (ngSubmit)="login()">
+      <h1>QuantPilot</h1>
+      <mat-form-field appearance="outline"><mat-label>Username</mat-label><input matInput name="username" [(ngModel)]="username" autocomplete="username" required></mat-form-field>
+      <mat-form-field appearance="outline"><mat-label>Password</mat-label><input matInput type="password" name="password" [(ngModel)]="password" autocomplete="current-password" required></mat-form-field>
+      @if (error()) { <p role="alert">{{error()}}</p> }
+      <button mat-flat-button [disabled]="busy() || !username || !password">Sign in</button>
+    </form>
+  </main>
+} @else {
+  <div class="shell">
+    <aside>
+      <a class="brand" routerLink="/overview">Quant<span>Pilot</span></a>
+      <nav aria-label="Workspace">
+        @for (item of navigation; track item.path) {
+          <a mat-button [routerLink]="item.path" routerLinkActive="selected" ariaCurrentWhenActive="page">{{item.label}}</a>
+        }
+      </nav>
+    </aside>
+    <main>
+      <header>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Theme</mat-label>
+          <mat-select [value]="theme" (selectionChange)="setTheme($event.value)">
+            <mat-option value="slate">Slate</mat-option><mat-option value="daylight">Daylight</mat-option><mat-option value="cvd">Color vision</mat-option>
+          </mat-select>
+        </mat-form-field>
+        <button mat-button (click)="logout()">Sign out</button>
+      </header>
+      @if (error()) { <p role="alert">{{error()}}</p> }
+      <router-outlet />
+    </main>
+  </div>
+}

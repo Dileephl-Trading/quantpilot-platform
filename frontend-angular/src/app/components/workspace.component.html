@@ -1,0 +1,62 @@
+<section class="heading"><h1>{{definition().title}}</h1><button mat-stroked-button (click)="reload()" [disabled]="loading">Refresh</button></section>
+@if (loading || busy) { <mat-progress-bar mode="indeterminate" /> }
+@for (dataset of definition().datasets; track dataset.endpoint) {
+  <mat-card class="panel">
+    <h2>{{dataset.title}}</h2>
+    @if (states[dataset.endpoint]; as state) {
+      @if (state.error) { <p role="alert">{{state.error}}</p> }
+      @else if (state.rows.length === 0) { <p class="muted">No records.</p> }
+      @else {
+        <div class="table-wrap"><table>
+          <thead><tr>@for (column of dataset.columns; track column.key) { <th scope="col">{{column.label}}</th> }</tr></thead>
+          <tbody>
+            @for (row of state.rows; track $index) {
+              <tr>@for (column of dataset.columns; track column.key) {
+                <td class="tabular-price" [class.gain]="column.key.toLowerCase().includes('pnl') && (numeric(row[column.key]) ?? 0) > 0"
+                  [class.loss]="column.key.toLowerCase().includes('pnl') && (numeric(row[column.key]) ?? 0) < 0">
+                  @switch (column.format) {
+                    @case ('money') { {{(numeric(row[column.key]) | currency:'INR') ?? '—'}} }
+                    @case ('time') { {{(date(row[column.key]) | date:'dd MMM HH:mm:ss':'+0530') ?? '—'}} }
+                    @default { {{scalar(row[column.key])}} }
+                  }
+                </td>
+              }</tr>
+            }
+          </tbody>
+        </table></div>
+      }
+      @if (dataset.paginated) {
+        <mat-paginator aria-label="Table pages" [length]="state.count" [pageIndex]="state.page" [pageSize]="10"
+          [hidePageSize]="true" (page)="read(dataset, $event.pageIndex)" />
+      }
+    }
+  </mat-card>
+}
+@if (definition().tasks?.length) {
+  <div class="actions">
+    @for (task of definition().tasks; track task.label) {
+      <mat-card class="panel"><form (ngSubmit)="run(task)">
+        <h2>{{task.label}}</h2>
+        <div class="fields">
+          @for (field of task.fields ?? []; track field.key) {
+            <mat-form-field appearance="outline">
+              <mat-label>{{field.label}}</mat-label>
+              @if (field.options || field.type === 'boolean') {
+                <mat-select [name]="field.key" [(ngModel)]="values[task.label][field.key]">
+                  @for (option of field.options ?? ['true', 'false']; track option) {
+                    <mat-option [value]="option">{{option}}</mat-option>
+                  }
+                </mat-select>
+              } @else {
+                <input matInput [name]="field.key" [type]="field.type === 'number' ? 'number' : 'text'" [(ngModel)]="values[task.label][field.key]" [required]="!field.optional">
+              }
+            </mat-form-field>
+          }
+        </div>
+        <button mat-flat-button [disabled]="busy">{{task.label}}</button>
+      </form></mat-card>
+    }
+  </div>
+  @if (error) { <p role="alert">{{error}}</p> }
+  @if (result !== undefined) { <pre class="panel" aria-live="polite">{{result | json}}</pre> }
+}

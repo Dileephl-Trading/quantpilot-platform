@@ -1,0 +1,78 @@
+import { Component } from '@angular/core';
+import { WorkspaceComponent } from '../components/workspace.component';
+import { Workspace } from '../models/workspace';
+
+@Component({
+  imports: [WorkspaceComponent],
+  template: '<qp-workspace [definition]="definition" />'
+})
+export class OrdersPage {
+  readonly definition: Workspace = {
+  "title": "Placed orders",
+  "datasets": [
+    {
+      "title": "Order lifecycle",
+      "endpoint": "execution/orders/history/page?days=7",
+      "columns": [
+        {
+          "key": "symbol",
+          "label": "Symbol"
+        },
+        {
+          "key": "orderId",
+          "label": "Order ID"
+        },
+        {
+          "key": "entrySide",
+          "label": "Side"
+        },
+        {
+          "key": "entryStatus",
+          "label": "Entry"
+        },
+        {
+          "key": "entryFilledQuantity",
+          "label": "Filled"
+        },
+        {
+          "key": "stopStatus",
+          "label": "Stop"
+        },
+        {
+          "key": "targetStatus",
+          "label": "Target"
+        },
+        {
+          "key": "exitAveragePrice",
+          "label": "Exit average",
+          "format": "money"
+        },
+        {
+          "key": "exitFilledQuantity",
+          "label": "Exit quantity"
+        },
+        {
+          "key": "realisedPnl",
+          "label": "Realised P&L",
+          "format": "money"
+        },
+        {
+          "key": "createdAt",
+          "label": "Placed IST",
+          "format": "time"
+        }
+      ],
+      "paginated": true
+    }
+  ],
+  "tasks": [
+    {
+      "label": "Reconcile broker orders",
+      "endpoint": "execution/orders/reconcile",
+      "method": "POST",
+      "fields": [],
+      "confirm": "Run broker reconciliation? The deployed backend determines whether this action can submit or cancel orders."
+    }
+  ]
+};
+}

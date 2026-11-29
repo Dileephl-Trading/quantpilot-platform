@@ -1,0 +1,26 @@
+@use '@angular/material' as mat;
+@use './styles/tokens';
+
+html {
+  @include mat.theme((color: mat.$azure-palette, typography: (plain-family: Inter, brand-family: Inter), density: 0));
+  --mat-sys-surface: var(--bg-panel);
+  --mat-sys-surface-container: var(--bg-panel);
+  --mat-sys-surface-container-high: var(--bg-panel-elevated);
+  --mat-sys-on-surface: var(--text-primary);
+  --mat-sys-on-surface-variant: var(--text-secondary);
+  --mat-sys-outline: var(--border-strong);
+  --mat-sys-outline-variant: var(--border-hairline);
+  --mat-sys-primary: var(--accent-primary);
+  --mat-sys-on-primary: var(--text-inverse);
+  --mat-sys-primary-container: var(--accent-subtle);
+  --mat-sys-on-primary-container: var(--text-primary);
+  --mat-sys-error: var(--status-error);
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg-canvas); color:var(--text-primary); font: 15px/1.45 Inter, system-ui, sans-serif; }
+h1 { margin:0; font-size:clamp(1.5rem,3vw,2rem); letter-spacing:-.03em; }
+h2 { margin:0 0 14px; font-size:1rem; }
+.panel { background:var(--bg-panel); border:1px solid var(--border-hairline); border-radius:12px; padding:18px; min-width:0; }
+.muted { color:var(--text-secondary); }
+[role=alert] { color:var(--status-error); }
+:focus-visible { outline:2px solid var(--accent-primary); outline-offset:3px; }
