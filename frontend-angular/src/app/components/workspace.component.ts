@@ -1,5 +1,5 @@
 import { CurrencyPipe, DatePipe, JsonPipe } from '@angular/common';
-import { Component, DestroyRef, inject, input, OnInit } from '@angular/core';
+import { Component, DestroyRef, inject, input, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -24,12 +24,13 @@ export class WorkspaceComponent implements OnInit {
   private readonly api = inject(ApiService);
   private readonly destroy = inject(DestroyRef);
   readonly definition = input.required<Workspace>();
-  readonly states: Record<string, TableState> = {};
+  readonly states = signal<Record<string, TableState>>({});
+  readonly loadingForms = signal(new Set<string>());
   readonly values: Record<string, Row> = {};
-  busy = false;
-  loading = false;
-  error = '';
-  result: unknown;
+  readonly busy = signal<string | null>(null);
+  readonly loading = signal(false);
+  readonly error = signal('');
+  readonly result = signal<unknown>(undefined);
   private destroyed = false;
 
   ngOnInit() {
@@ -41,25 +42,28 @@ export class WorkspaceComponent implements OnInit {
     void this.reload();
     const refreshMs = this.definition().refreshMs;
     if (refreshMs) {
-      const timer = window.setInterval(() => { if (!this.busy) void this.reload(); }, refreshMs);
+      const timer = window.setInterval(() => { if (!this.busy()) void this.reload(); }, refreshMs);
       this.destroy.onDestroy(() => window.clearInterval(timer));
     }
   }
 
   async loadForm(task: Task) {
-    try { const values = await this.api.request<Row>(task.endpoint);
+    this.loadingForms.update(existing => new Set(existing).add(task.label));
+    try {
+      const values = await this.api.request<Row>(task.endpoint);
       for (const field of task.fields ?? []) {
         const value = values[field.key];
         this.values[task.label][field.key] = field.type === 'boolean' && value != null ? String(value) : value;
-      } }
-    catch (error) { this.error = this.message(error); }
+      }
+    } catch (error) { this.error.set(this.message(error)); }
+    finally { this.loadingForms.update(existing => new Set([...existing].filter(label => label !== task.label))); }
   }
 
   async reload() {
-    if (this.loading) return;
-    this.loading = true;
-    try { await Promise.all(this.definition().datasets.map(d => this.read(d, this.states[d.endpoint]?.page ?? 0))); }
-    finally { this.loading = false; }
+    if (this.loading() || !this.definition().datasets.length) return;
+    this.loading.set(true);
+    try { await Promise.all(this.definition().datasets.map(d => this.read(d, this.states()[d.endpoint]?.page ?? 0))); }
+    finally { this.loading.set(false); }
   }
 
   async read(dataset: Dataset, page = 0) {
@@ -67,13 +71,13 @@ export class WorkspaceComponent implements OnInit {
     try {
       const data = await this.api.request<Row[] | Row>(path);
       const items = Array.isArray(data) ? data : dataset.paginated ? (data['items'] as Row[] ?? []) : [data];
-      this.states[dataset.endpoint] = { rows: items, count: dataset.paginated ? Number((data as Row)['totalElements'] ?? items.length) : items.length, page };
-    } catch (error) { this.states[dataset.endpoint] = { rows: [], count: 0, page, error: this.message(error) }; }
+      this.states.update(states => ({ ...states, [dataset.endpoint]: { rows: items, count: dataset.paginated ? Number((data as Row)['totalElements'] ?? items.length) : items.length, page } }));
+    } catch (error) { this.states.update(states => ({ ...states, [dataset.endpoint]: { rows: [], count: 0, page, error: this.message(error) } })); }
   }
 
   async run(task: Task) {
-    if (this.busy || (task.confirm && !window.confirm(task.confirm))) return;
-    this.error = ''; this.result = undefined; this.busy = true;
+    if (this.busy() || this.loadingForms().has(task.label) || (task.confirm && !window.confirm(task.confirm))) return;
+    this.error.set(''); this.result.set(undefined); this.busy.set(task.label);
     try {
       const values = this.values[task.label];
       const body: Row = {};
@@ -110,10 +114,10 @@ export class WorkspaceComponent implements OnInit {
         path === 'execution/orders' && task.method === 'POST' ? { 'Idempotency-Key': crypto.randomUUID() } : undefined);
       const url = path === 'integrations/zerodha/login-url' ? result?.['loginUrl'] ?? result?.['url'] : null;
       if (typeof url === 'string' && !this.destroyed) window.location.assign(url);
-      this.result = result ?? 'Completed';
+      this.result.set(result ?? 'Completed');
       if (task.method !== 'GET') await this.reload();
-    } catch (error) { this.error = this.message(error); }
-    finally { this.busy = false; }
+    } catch (error) { this.error.set(this.message(error)); }
+    finally { this.busy.set(null); }
   }
   scalar(value: unknown): string { return value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value); }
   numeric(value: unknown): number | null { return value == null || !Number.isFinite(Number(value)) ? null : Number(value); }

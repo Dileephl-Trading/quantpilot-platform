@@ -1,23 +1,29 @@
-<section class="heading"><h1>{{definition().title}}</h1><button mat-stroked-button (click)="reload()" [disabled]="loading">Refresh</button></section>
-@if (loading || busy) { <mat-progress-bar mode="indeterminate" /> }
+<section class="heading"><h1>{{definition().title}}</h1>@if (definition().datasets.length) { <button mat-stroked-button (click)="reload()" [disabled]="loading()">{{loading() ? 'Refreshing…' : 'Refresh'}}</button> }</section>
+@if (loading()) { <mat-progress-bar mode="indeterminate" /> }
 @for (dataset of definition().datasets; track dataset.endpoint) {
   <mat-card class="panel">
     <h2>{{dataset.title}}</h2>
-    @if (states[dataset.endpoint]; as state) {
+    @if (states()[dataset.endpoint]; as state) {
       @if (state.error) { <p role="alert">{{state.error}}</p> }
       @else if (state.rows.length === 0) { <p class="muted">No records.</p> }
       @else {
-        <div class="table-wrap"><table>
-          <thead><tr>@for (column of dataset.columns; track column.key) { <th scope="col">{{column.label}}</th> }</tr></thead>
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr>@for (column of dataset.columns; track column.key) { <th scope="col" [class.number]="column.format === 'money'">{{column.label}}</th> }</tr></thead>
           <tbody>
             @for (row of state.rows; track $index) {
               <tr>@for (column of dataset.columns; track column.key) {
-                <td class="tabular-price" [class.gain]="column.key.toLowerCase().includes('pnl') && (numeric(row[column.key]) ?? 0) > 0"
+                <td [class.number]="column.format === 'money'" [class.gain]="column.key.toLowerCase().includes('pnl') && (numeric(row[column.key]) ?? 0) > 0"
                   [class.loss]="column.key.toLowerCase().includes('pnl') && (numeric(row[column.key]) ?? 0) < 0">
                   @switch (column.format) {
                     @case ('money') { {{(numeric(row[column.key]) | currency:'INR') ?? '—'}} }
                     @case ('time') { {{(date(row[column.key]) | date:'dd MMM HH:mm:ss':'+0530') ?? '—'}} }
-                    @default { {{scalar(row[column.key])}} }
+                    @default {
+                      @if (column.key === 'accessTokenConfigured') {
+                        <span class="badge" [class.positive]="row[column.key] === true">{{row[column.key] === true ? 'Connected' : 'Disconnected'}}</span>
+                      } @else if (column.key.toLowerCase().includes('status') || column.key === 'executionState') {
+                        <span class="badge">{{scalar(row[column.key]).replaceAll('_', ' ')}}</span>
+                      } @else { {{scalar(row[column.key])}} }
+                    }
                   }
                 </td>
               }</tr>
@@ -39,7 +45,7 @@
         <h2>{{task.label}}</h2>
         <div class="fields">
           @for (field of task.fields ?? []; track field.key) {
-            <mat-form-field appearance="outline">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
               <mat-label>{{field.label}}</mat-label>
               @if (field.options || field.type === 'boolean') {
                 <mat-select [name]="field.key" [(ngModel)]="values[task.label][field.key]">
@@ -53,10 +59,12 @@
             </mat-form-field>
           }
         </div>
-        <button mat-flat-button [disabled]="busy">{{task.label}}</button>
+        <button mat-flat-button [disabled]="!!busy() || loadingForms().has(task.label)">
+          {{busy() === task.label ? 'Working…' : loadingForms().has(task.label) ? 'Loading settings…' : task.label}}
+        </button>
       </form></mat-card>
     }
   </div>
-  @if (error) { <p role="alert">{{error}}</p> }
-  @if (result !== undefined) { <pre class="panel" aria-live="polite">{{result | json}}</pre> }
+  @if (error()) { <p role="alert" class="feedback">{{error()}}</p> }
+  @if (result() !== undefined) { <pre class="panel" aria-live="polite">{{result() | json}}</pre> }
 }

@@ -1,13 +1,21 @@
-.heading { display:flex; justify-content:space-between; align-items:center; gap:16px; margin:24px 0 18px; }
-.panel { margin:0 0 16px; }
-.actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:12px; }
-.fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr)); gap:0 12px; }
-.table-wrap { overflow:auto; }
-table { width:100%; border-collapse:collapse; text-align:left; }
-th,td { padding:11px 12px; border-bottom:1px solid var(--border-hairline); white-space:nowrap; }
-th { color:var(--text-secondary); font-size:.81rem; font-weight:600; }
-tbody tr:hover { background:var(--bg-hover); }
+.heading { display:flex; justify-content:space-between; align-items:center; gap:16px; margin:8px 0 18px; }
+mat-progress-bar { margin-bottom:12px; border-radius:4px; }
+mat-card.panel { margin:0 0 16px; background:var(--bg-panel); border:1px solid var(--border-hairline); border-radius:14px; padding:20px; box-shadow:none; }
+h2 { font-size:1.05rem; }
+.actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:16px; align-items:start; }
+.actions form { display:grid; gap:16px; }
+.actions h2 { margin:0; }
+.actions button { justify-self:start; border-radius:8px; }
+.fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); gap:14px; }
+.fields:empty { display:none; }
+mat-form-field { width:100%; min-width:0; border-radius:9px; background:var(--bg-hover); }
+mat-form-field:focus-within { background:var(--bg-panel); }
+.table-wrap { border:1px solid var(--border-hairline); border-radius:10px; }
+.data-table th { font-size:.81rem; letter-spacing:.015em; }
+.data-table td { max-width:36rem; white-space:normal; overflow-wrap:anywhere; }
+.data-table tbody tr:last-child td { border-bottom:0; }
+.badge { display:inline-block; background:var(--bg-panel-elevated); color:var(--text-secondary); border-radius:6px; padding:3px 8px; font-size:.78rem; font-weight:650; }
+.badge.positive { background:var(--accent-subtle); color:var(--accent-primary); }
 .gain { color:var(--market-up); } .loss { color:var(--market-down); }
+.feedback { background:var(--market-down-subtle); padding:12px 16px; border-radius:8px; }
 pre { overflow:auto; max-height:36rem; white-space:pre-wrap; overflow-wrap:anywhere; }
-
-th { background:var(--bg-panel-elevated); color:var(--text-primary); }
