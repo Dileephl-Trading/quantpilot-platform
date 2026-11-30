@@ -1,5 +1,5 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -27,12 +27,7 @@ export class MarketDataPage {
   readonly error = signal('');
   readonly query = signal('');
   readonly sector = signal('');
-  readonly sectors = computed(() => [...new Set(this.instruments().map(row => row.sector).filter(Boolean))].sort());
-  readonly matches = computed(() => {
-    const query = this.query().trim().toLowerCase();
-    return this.instruments().filter(row => (!this.sector() || row.sector === this.sector()) &&
-      (!query || row.tradingsymbol.toLowerCase().includes(query) || row.name?.toLowerCase().includes(query)));
-  });
+  readonly sectors = ['AUTO', 'BANKING', 'ENERGY', 'FMCG', 'IT', 'PHARMA', 'OTHER'];
   readonly intervals = [
     ['MINUTE', '1 minute'], ['THREE_MINUTE', '3 minutes'], ['FIVE_MINUTE', '5 minutes'],
     ['TEN_MINUTE', '10 minutes'], ['FIFTEEN_MINUTE', '15 minutes'], ['THIRTY_MINUTE', '30 minutes'],
@@ -48,6 +43,8 @@ export class MarketDataPage {
     this.to = date + 'T15:30';
     void this.refresh();
   }
+
+  search() { return this.run('search', () => this.loadInstruments()); }
 
   refresh() { return this.run('refresh', () => this.load()); }
   sync() {
@@ -86,17 +83,15 @@ export class MarketDataPage {
   private async load() {
     const results = await Promise.allSettled([
       this.api.request<KiteStatus>('integrations/zerodha/status').then(value => this.status.set(value)),
-      this.api.request<Instrument[]>('market-data/instruments').then(rows => {
-        this.instruments.set(rows);
-        const selected = this.selected();
-        if (selected && !rows.some(row => row.instrumentToken === selected.instrumentToken)) {
-          this.selected.set(null);
-          this.candles.set(null);
-        }
-      })
+      this.loadInstruments()
     ]);
     const errors = results.flatMap(result => result.status === 'rejected' ? [String(result.reason?.message ?? result.reason)] : []);
     if (errors.length) throw new Error(errors.join(' '));
+  }
+
+  private async loadInstruments() {
+    const params = new URLSearchParams({ query: this.query().trim(), sector: this.sector() });
+    this.instruments.set(await this.api.request<Instrument[]>('market-data/instruments?' + params));
   }
 
   private async run(action: string, work: () => Promise<void>) {

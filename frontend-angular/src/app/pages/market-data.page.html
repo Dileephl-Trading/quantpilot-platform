@@ -25,29 +25,30 @@
       <h2>Instrument explorer</h2>
       <button mat-stroked-button (click)="sync()" [disabled]="!!action()">{{action() === 'sync' ? 'Syncing…' : 'Sync instruments'}}</button>
     </div>
-    <div class="filters">
+    <form class="filters" (ngSubmit)="search()">
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Search</mat-label>
-        <input matInput placeholder="Symbol or company" [ngModel]="query()" (ngModelChange)="query.set($event)">
+        <input matInput name="query" placeholder="Symbol or company" [disabled]="!!action()" [ngModel]="query()" (ngModelChange)="query.set($event)">
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Sector</mat-label>
-        <mat-select [value]="sector()" (selectionChange)="sector.set($event.value)">
+        <mat-select [disabled]="!!action()" [value]="sector()" (selectionChange)="sector.set($event.value)">
           <mat-option value="">All sectors</mat-option>
           @for (sector of sectors(); track sector) { <mat-option [value]="sector">{{sector}}</mat-option> }
         </mat-select>
       </mat-form-field>
-    </div>
+      <button mat-stroked-button [disabled]="!!action()">{{action() === 'search' ? 'Searching…' : 'Search'}}</button>
+    </form>
     <div class="table-wrap instruments"><table class="data-table">
       <thead><tr><th scope="col">Symbol</th><th scope="col">Company</th><th scope="col">Exchange</th><th scope="col">Sector</th></tr></thead>
       <tbody>
-        @for (row of matches(); track row.instrumentToken) {
+        @for (row of instruments(); track row.instrumentToken) {
           <tr [class.selected]="selected()?.instrumentToken === row.instrumentToken">
             <td><button mat-button type="button" class="symbol" [disabled]="action() === 'candles'"
                   [attr.aria-pressed]="selected()?.instrumentToken === row.instrumentToken" (click)="select(row)">{{row.tradingsymbol}}</button></td>
             <td>{{row.name || '—'}}</td><td>{{row.exchange}}</td><td>{{row.sector || '—'}}</td>
           </tr>
-        } @empty { <tr><td colspan="4" class="muted">{{action() === 'refresh' ? 'Loading instruments…' : instruments().length ? 'No instruments match these filters.' : 'Sync instruments to populate the explorer.'}}</td></tr> }
+        } @empty { <tr><td colspan="4" class="muted">{{action() === 'refresh' || action() === 'search' ? 'Loading instruments…' : query().trim() || sector() ? 'No instruments match these filters.' : 'Sync instruments to populate the explorer.'}}</td></tr> }
       </tbody>
     </table></div>
   </section>

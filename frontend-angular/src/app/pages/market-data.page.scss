@@ -30,3 +30,6 @@ tr.selected { background:var(--accent-subtle); }
 @media(max-width:1050px) { .dates { grid-template-columns:1fr; } }
 @media(max-width:850px) { .market-grid { grid-template-columns:1fr; } }
 @media(max-width:460px) { .filters { grid-template-columns:1fr; } .connect { margin-left:0; } .section-heading { flex-wrap:wrap; } }
+
+.filters { grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) auto; align-items:center; margin-top:0; }
+@media(max-width:600px) { .filters { grid-template-columns:1fr; } }

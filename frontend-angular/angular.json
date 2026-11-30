@@ -15,7 +15,12 @@
             "styles": [
               "src/styles.scss"
             ],
-            "outputPath": "dist/quantpilot"
+            "outputPath": "dist/quantpilot",
+            "optimization": {
+              "styles": {
+                "inlineCritical": false
+              }
+            }
           }
         },
         "serve": {

@@ -54,7 +54,10 @@ public class MarketInstrumentService {
         String cleanQuery = query == null ? "" : query.trim().toUpperCase(Locale.ROOT);
         String cleanSector = sector == null ? "" : sector.trim().toUpperCase(Locale.ROOT);
         return repository.findByProviderAndExchangeOrderByTradingsymbolAsc(marketDataProvider.providerName(), "NSE").stream()
-                .filter(item -> cleanQuery.isEmpty() || item.getTradingsymbol().toUpperCase(Locale.ROOT).contains(cleanQuery))
+                .filter(item -> cleanQuery.isEmpty()
+                        ? item.getInstrumentName() != null && !item.getInstrumentName().isBlank()
+                        : item.getTradingsymbol().toUpperCase(Locale.ROOT).contains(cleanQuery)
+                            || (item.getInstrumentName() != null && item.getInstrumentName().toUpperCase(Locale.ROOT).contains(cleanQuery)))
                 .filter(item -> cleanSector.isEmpty() || SectorClassifier.classify(item.getTradingsymbol()).equals(cleanSector))
                 .limit(100).map(MarketInstrumentView::from).toList();
     }
