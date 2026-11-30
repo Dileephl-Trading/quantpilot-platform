@@ -1,0 +1,94 @@
+<header class="heading"><div><h1>Scanner</h1><p class="muted">Monitor your watchlist and review completed candle evaluations.</p></div>
+  <a mat-stroked-button routerLink="/signals">Signal history</a></header>
+@if (error() || refreshError()) { <p class="feedback error" role="alert">{{error() || refreshError()}}</p> }
+@if (notice()) { <p class="feedback" role="status">{{notice()}}</p> }
+
+<section class="panel monitor" aria-label="Market monitor">
+  <div><h2><qp-icon name="scan" /> Market monitor</h2>
+    <div class="monitor-info"><span class="badge">{{(feed()?.state ?? 'Status unavailable').replaceAll('_', ' ')}}</span><span class="muted">{{watchlist().length}} watchlist symbols</span>
+      @if (feed()?.lastTickAt; as tick) { <span class="muted">Last tick {{tick | date:'HH:mm:ss':'+0530'}} IST</span> }
+    </div>
+    @if (feed()?.lastError; as reason) { <p class="feed-error">{{reason}}</p> }
+  </div>
+  <div class="buttons">
+    <button mat-button (click)="refresh()" [disabled]="refreshing() || !!busy()">{{refreshing() ? 'Refreshing…' : 'Refresh'}}</button>
+    <button mat-stroked-button (click)="monitor('stop')" [disabled]="!!busy() || refreshing()">Stop</button>
+    <button mat-flat-button (click)="monitor('start')" [disabled]="!!busy() || refreshing() || feed()?.state === 'CONNECTED'">{{busy() === 'start' ? 'Starting…' : 'Start monitor'}}</button>
+  </div>
+</section>
+
+<div class="scanner-grid">
+  <div class="stack">
+    <section class="panel">
+      <h2><qp-icon name="orders" /> Watchlist</h2>
+      <form class="search" (ngSubmit)="search()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Find an NSE instrument</mat-label><input matInput name="search" [(ngModel)]="searchText" placeholder="SBIN or company name"></mat-form-field>
+        <button mat-stroked-button [disabled]="!!busy() || refreshing() || !searchText.trim()">Search</button>
+      </form>
+      @if (instruments().length) {
+        <div class="search">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Instrument</mat-label><mat-select [(value)]="token">
+            @for (instrument of instruments(); track instrument.instrumentToken) { <mat-option [value]="instrument.instrumentToken">{{instrument.tradingsymbol}} · {{instrument.name || 'NSE'}}</mat-option> }
+          </mat-select></mat-form-field>
+          <button mat-stroked-button (click)="add()" [disabled]="token == null || !!busy() || refreshing()">Add</button>
+        </div>
+      }
+      <div class="table-wrap"><table class="data-table">
+        <thead><tr><th scope="col">Symbol</th><th scope="col" class="number">Last tick</th><th scope="col">Action</th></tr></thead>
+        <tbody>@for (row of watchlist(); track row.instrumentToken) {
+          <tr><td><strong>{{row.symbol}}</strong></td><td class="number">{{(feed()?.latestPrices?.[row.instrumentToken] | currency:'INR') ?? '—'}}</td>
+            <td><button mat-button [attr.aria-label]="'Remove ' + row.symbol" [disabled]="!!busy() || refreshing()" (click)="remove(row)">Remove</button></td></tr>
+        } @empty { <tr><td colspan="3" class="muted">{{refreshing() ? 'Loading watchlist…' : 'Add a symbol to your watchlist.'}}</td></tr> }</tbody>
+      </table></div>
+    </section>
+
+    <section class="panel">
+      <h2><qp-icon name="settings" /> Scanner settings</h2>
+      @if (config(); as draft) {
+        <form #form="ngForm" (ngSubmit)="form.valid && save(draft)">
+          <mat-slide-toggle name="enabled" [(ngModel)]="draft.enabled">Scanner enabled</mat-slide-toggle>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Candle interval</mat-label><mat-select name="interval" [(ngModel)]="draft.candleInterval" required>
+            @for (option of intervals; track option[0]) { <mat-option [value]="option[0]">{{option[1]}}</mat-option> }
+          </mat-select></mat-form-field>
+          <div class="fields">@for (setting of settings; track setting.key) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>{{setting.label}}</mat-label><input matInput type="number" [step]="setting.step" [min]="setting.step" [name]="setting.key" [(ngModel)]="draft[setting.key]" required></mat-form-field>
+          }</div>
+          <button mat-flat-button [disabled]="form.invalid || !!busy() || refreshing()">{{busy() === 'settings' ? 'Saving…' : 'Save settings'}}</button>
+        </form>
+      } @else if (configError()) {
+        <p role="alert">{{configError()}}</p><button mat-stroked-button (click)="loadConfig()">Retry</button>
+      } @else { <p class="muted" role="status">Loading scanner settings…</p> }
+    </section>
+  </div>
+  <div class="stack">
+    <section class="panel">
+      <h2><qp-icon name="trend" /> Live signals</h2>
+      @if (signals(); as page) {
+        @if (page.items.length) {
+          <div class="signal-list">@for (row of page.items; track $index) {
+            <article><div class="signal-heading"><strong>{{row.symbol}}</strong><span class="badge" [class.short]="row.type === 'WATCH_SHORT'">{{row.type.replaceAll('_', ' ')}}</span></div>
+              <small class="muted">{{row.candleStart | date:'dd MMM HH:mm':'+0530'}} IST · {{(row.referencePrice | currency:'INR') ?? '—'}}</small>
+              @if (row.reasons) { <p>{{row.reasons}}</p> }</article>
+          }</div>
+          <mat-paginator aria-label="Signal pages" [length]="page.totalElements" [pageIndex]="page.page" [pageSize]="pageSize" [hidePageSize]="true" [disabled]="refreshing() || !!busy()" (page)="refresh($event.pageIndex)" />
+        } @else { <p class="empty muted">No live signals recorded in this session.</p> }
+      } @else { <p class="empty muted">{{refreshing() ? 'Loading signals…' : 'Signals unavailable.'}}</p> }
+    </section>
+    <section class="panel">
+      <h2><qp-icon name="chart" /> Completed candles</h2>
+      @if (candles(); as page) {
+        @if (page.items.length) {
+          <div class="table-wrap"><table class="data-table">
+            <thead><tr><th scope="col">Symbol / IST</th><th scope="col" class="number">Open</th><th scope="col" class="number">High</th><th scope="col" class="number">Low</th><th scope="col" class="number">Close</th><th scope="col" class="number">Volume</th><th scope="col">Evaluation</th></tr></thead>
+            <tbody>@for (row of page.items; track $index) {
+              <tr><td><strong>{{row.symbol}}</strong><small class="muted">{{row.candleStart | date:'dd MMM HH:mm':'+0530'}}</small></td>
+                <td class="number">{{row.open | number:'1.2-2'}}</td><td class="number">{{row.high | number:'1.2-2'}}</td><td class="number">{{row.low | number:'1.2-2'}}</td><td class="number">{{row.close | number:'1.2-2'}}</td>
+                <td class="number">{{row.volume | number}}</td><td>{{row.evaluationType.replaceAll('_', ' ')}}</td></tr>
+            }</tbody>
+          </table></div>
+          <mat-paginator aria-label="Candle pages" [length]="page.totalElements" [pageIndex]="page.page" [pageSize]="pageSize" [hidePageSize]="true" [disabled]="refreshing() || !!busy()" (page)="refresh(signals()?.page ?? 0, $event.pageIndex)" />
+        } @else { <p class="empty muted">No completed candles in this session.</p> }
+      } @else { <p class="empty muted">{{refreshing() ? 'Loading candles…' : 'Candles unavailable.'}}</p> }
+    </section>
+  </div>
+</div>

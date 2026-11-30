@@ -1,190 +1,139 @@
-import { Component } from '@angular/core';
-import { WorkspaceComponent } from '../components/workspace.component';
-import { Workspace } from '../models/workspace';
+import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatPaginatorModule } from '@angular/material/paginator';
+import { MatSelectModule } from '@angular/material/select';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { ApiService } from '../core/api.service';
+import { IconComponent } from '../components/icon.component';
+import { Candle, LiveFeed, WatchSymbol } from '../models/overview';
+
+interface Feed extends LiveFeed { lastTickAt: string | null; lastError: string | null; }
+interface Setup { symbol: string; candleStart: string; type: string; referencePrice: number; reasons: string; }
+interface Evaluation extends Candle { volume: number; evaluationType: string; }
+interface Page<T> { items: T[]; totalElements: number; page: number; }
+interface Instrument { instrumentToken: number; tradingsymbol: string; name: string; }
+interface Config {
+  enabled: boolean; candleInterval: string; openingRangeCandles: number;
+  volumeLookback: number; volumeMultiplier: number; minimumCandles: number;
+}
 
 @Component({
-  imports: [WorkspaceComponent],
-  template: '<qp-workspace [definition]="definition" />'
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, FormsModule, RouterLink, MatButtonModule, MatFormFieldModule,
+    MatInputModule, MatPaginatorModule, MatSelectModule, MatSlideToggleModule, IconComponent],
+  templateUrl: './scanner.page.html',
+  styleUrl: './scanner.page.scss'
 })
 export class ScannerPage {
-  readonly definition: Workspace = {
-  "title": "Scanner",
-  "refreshMs": 10000,
-  "datasets": [
-    {
-      "title": "Market monitor",
-      "endpoint": "live-market/status",
-      "columns": [
-        {
-          "key": "running",
-          "label": "Running"
-        },
-        {
-          "key": "state",
-          "label": "Connected"
-        },
-        {
-          "key": "message",
-          "label": "Status"
-        }
-      ],
-      "paginated": false
-    },
-    {
-      "title": "Watchlist",
-      "endpoint": "live-market/watchlist",
-      "columns": [
-        {
-          "key": "symbol",
-          "label": "Symbol"
-        },
-        {
-          "key": "instrumentToken",
-          "label": "Instrument token"
-        },
-        {
-          "key": "exchange",
-          "label": "Exchange"
-        }
-      ],
-      "paginated": false
-    },
-    {
-      "title": "Signals",
-      "endpoint": "live-market/signals/page",
-      "columns": [
-        {
-          "key": "symbol",
-          "label": "Symbol"
-        },
-        {
-          "key": "type",
-          "label": "Signal"
-        },
-        {
-          "key": "reason",
-          "label": "Reason"
-        },
-        {
-          "key": "candleStart",
-          "label": "Time IST",
-          "format": "time"
-        }
-      ],
-      "paginated": true
-    },
-    {
-      "title": "Completed candles",
-      "endpoint": "live-market/candles/page",
-      "columns": [
-        {
-          "key": "symbol",
-          "label": "Symbol"
-        },
-        {
-          "key": "open",
-          "label": "Open"
-        },
-        {
-          "key": "high",
-          "label": "High"
-        },
-        {
-          "key": "low",
-          "label": "Low"
-        },
-        {
-          "key": "close",
-          "label": "Close"
-        },
-        {
-          "key": "volume",
-          "label": "Volume"
-        }
-      ],
-      "paginated": true
-    }
-  ],
-  "tasks": [
-    {
-      "label": "Start monitor",
-      "endpoint": "live-market/start",
-      "method": "POST",
-      "fields": []
-    },
-    {
-      "label": "Stop monitor",
-      "endpoint": "live-market/stop",
-      "method": "POST",
-      "fields": []
-    },
-    {
-      "label": "Add symbol",
-      "endpoint": "live-market/watchlist",
-      "method": "POST",
-      "fields": [
-        {
-          "key": "instrumentToken",
-          "label": "Instrument token",
-          "type": "number"
-        }
-      ]
-    },
-    {
-      "label": "Remove symbol",
-      "endpoint": "live-market/watchlist/:id",
-      "method": "DELETE",
-      "fields": [
-        {
-          "key": "instrumentToken",
-          "label": "Instrument token",
-          "type": "number"
-        }
-      ],
-      "rowKey": "instrumentToken"
-    },
-    {
-      "label": "Save scanner settings",
-      "endpoint": "scanner/config",
-      "method": "PUT",
-      "fields": [
-        {
-          "key": "enabled",
-          "label": "Enabled",
-          "type": "boolean"
-        },
-        {
-          "key": "candleInterval",
-          "label": "Interval",
-          "options": [
-            "THREE_MINUTE",
-            "FIVE_MINUTE",
-            "FIFTEEN_MINUTE"
-          ]
-        },
-        {
-          "key": "openingRangeCandles",
-          "label": "Opening range candles",
-          "type": "number"
-        },
-        {
-          "key": "volumeLookback",
-          "label": "Volume lookback",
-          "type": "number"
-        },
-        {
-          "key": "volumeMultiplier",
-          "label": "Volume multiplier",
-          "type": "number"
-        },
-        {
-          "key": "minimumCandles",
-          "label": "Minimum candles",
-          "type": "number"
-        }
-      ],
-      "load": true
-    }
-  ]
-};
+  private readonly api = inject(ApiService);
+  readonly feed = signal<Feed | null>(null);
+  readonly watchlist = signal<WatchSymbol[]>([]);
+  readonly signals = signal<Page<Setup> | null>(null);
+  readonly candles = signal<Page<Evaluation> | null>(null);
+  readonly instruments = signal<Instrument[]>([]);
+  readonly config = signal<Config | null>(null);
+  readonly busy = signal('');
+  readonly refreshing = signal(false);
+  readonly error = signal('');
+  readonly refreshError = signal('');
+  readonly configError = signal('');
+  readonly notice = signal('');
+  readonly pageSize = 10;
+  searchText = '';
+  token: number | null = null;
+  readonly intervals = [['MINUTE','1 minute'],['THREE_MINUTE','3 minutes'],['FIVE_MINUTE','5 minutes'],
+    ['TEN_MINUTE','10 minutes'],['FIFTEEN_MINUTE','15 minutes'],['THIRTY_MINUTE','30 minutes'],
+    ['SIXTY_MINUTE','1 hour'],['DAY','Daily']];
+  readonly settings = [
+    { key: 'openingRangeCandles', label: 'Opening range candles', step: 1 },
+    { key: 'volumeLookback', label: 'Volume lookback', step: 1 },
+    { key: 'volumeMultiplier', label: 'Volume multiplier', step: 0.01 },
+    { key: 'minimumCandles', label: 'Minimum candles', step: 1 }
+  ] as const;
+
+  constructor() {
+    void this.refresh();
+    void this.loadConfig();
+    const timer = window.setInterval(() => { if (!this.busy()) void this.refresh(); }, 10000);
+    inject(DestroyRef).onDestroy(() => window.clearInterval(timer));
+  }
+
+  async refresh(signalPage = this.signals()?.page ?? 0, candlePage = this.candles()?.page ?? 0) {
+    if (this.refreshing()) return;
+    this.refreshing.set(true);
+    const read = async <T>(path: string, update: (value: T) => void) => update(await this.api.request<T>('live-market/' + path));
+    try {
+      const results = await Promise.allSettled([
+        read<Feed>('status', value => this.feed.set(value)),
+        read<WatchSymbol[]>('watchlist', value => this.watchlist.set(value)),
+        read<Page<Setup>>('signals/page?page=' + signalPage + '&pageSize=' + this.pageSize, value => this.signals.set(value)),
+        read<Page<Evaluation>>('candles/page?page=' + candlePage + '&pageSize=' + this.pageSize, value => this.candles.set(value))
+      ]);
+      this.refreshError.set(results.flatMap(result => result.status === 'rejected' ? [String(result.reason?.message ?? result.reason)] : []).join(' · '));
+    } finally { this.refreshing.set(false); }
+  }
+
+  async loadConfig() {
+    this.configError.set('');
+    try { this.config.set(await this.api.request<Config>('scanner/config')); }
+    catch (error) { this.configError.set(this.message(error)); }
+  }
+
+  monitor(command: 'start' | 'stop') {
+    return this.run(command, async () => {
+      this.feed.set(await this.api.request<Feed>('live-market/' + command, 'POST'));
+      await this.refresh(0, 0);
+    });
+  }
+
+  search() {
+    return this.run('search', async () => {
+      this.token = null;
+      this.instruments.set(await this.api.request<Instrument[]>('market-data/instruments?query=' + encodeURIComponent(this.searchText.trim())));
+      if (!this.instruments().length) this.notice.set('No synced instruments match this search.');
+    });
+  }
+
+  add() {
+    if (this.token == null) return;
+    return this.run('add', async () => {
+      await this.api.request('live-market/watchlist', 'POST', { instrumentToken: this.token });
+      this.token = null;
+      this.watchlist.set(await this.api.request<WatchSymbol[]>('live-market/watchlist'));
+      this.notice.set('Symbol added.');
+    });
+  }
+
+  remove(row: WatchSymbol) {
+    return this.run('remove', async () => {
+      await this.api.request('live-market/watchlist/' + row.instrumentToken, 'DELETE');
+      this.watchlist.set(await this.api.request<WatchSymbol[]>('live-market/watchlist'));
+      this.notice.set(row.symbol + ' removed.');
+    });
+  }
+
+  save(config: Config) {
+    return this.run('settings', async () => {
+      const { enabled, candleInterval, openingRangeCandles, volumeLookback, volumeMultiplier, minimumCandles } = config;
+      this.config.set(await this.api.request<Config>('scanner/config', 'PUT',
+        { enabled, candleInterval, openingRangeCandles, volumeLookback, volumeMultiplier, minimumCandles }));
+      this.notice.set('Scanner settings saved.');
+    });
+  }
+
+  private async run(action: string, operation: () => Promise<void>) {
+    if (this.busy() || this.refreshing()) return;
+    this.busy.set(action);
+    this.error.set('');
+    this.notice.set('');
+    try { await operation(); }
+    catch (error) { this.error.set(this.message(error)); }
+    finally { this.busy.set(''); }
+  }
+
+  private message(error: unknown) { return error instanceof Error ? error.message : String(error); }
 }
