@@ -1,0 +1,99 @@
+<div class="page-heading">
+  <h1>Market data</h1>
+  <button mat-stroked-button (click)="refresh()" [disabled]="!!action()">{{action() === 'refresh' ? 'Refreshing…' : 'Refresh'}}</button>
+</div>
+
+@if (error()) { <p class="feedback" role="alert">{{error()}}</p> }
+
+<section class="panel connection" aria-label="Broker connection">
+  <span class="connection-icon"><qp-icon name="bolt" /></span>
+  <h2>Zerodha Kite</h2>
+  <span class="badge" [class.connected]="status()?.accessTokenConfigured">
+    {{!status() ? 'Status unavailable' : status()?.accessTokenConfigured ? 'Connected' : 'Disconnected'}}
+  </span>
+  @if (status(); as kite) {
+    <span class="badge neutral">{{kite.executionState === 'DISABLED' ? 'Execution disabled' : kite.executionState.replaceAll('_', ' ')}}</span>
+  }
+  <button class="connect" mat-flat-button (click)="connect()" [disabled]="!!action()">
+    {{action() === 'connect' ? 'Connecting…' : status()?.accessTokenConfigured ? 'Reconnect Kite' : 'Connect Kite'}}
+  </button>
+</section>
+
+<div class="market-grid">
+  <section class="panel">
+    <div class="section-heading">
+      <h2>Instrument explorer</h2>
+      <button mat-stroked-button (click)="sync()" [disabled]="!!action()">{{action() === 'sync' ? 'Syncing…' : 'Sync instruments'}}</button>
+    </div>
+    <div class="filters">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Search</mat-label>
+        <input matInput placeholder="Symbol or company" [ngModel]="query()" (ngModelChange)="query.set($event)">
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Sector</mat-label>
+        <mat-select [value]="sector()" (selectionChange)="sector.set($event.value)">
+          <mat-option value="">All sectors</mat-option>
+          @for (sector of sectors(); track sector) { <mat-option [value]="sector">{{sector}}</mat-option> }
+        </mat-select>
+      </mat-form-field>
+    </div>
+    <div class="table-wrap instruments"><table class="data-table">
+      <thead><tr><th scope="col">Symbol</th><th scope="col">Company</th><th scope="col">Exchange</th><th scope="col">Sector</th></tr></thead>
+      <tbody>
+        @for (row of matches(); track row.instrumentToken) {
+          <tr [class.selected]="selected()?.instrumentToken === row.instrumentToken">
+            <td><button mat-button type="button" class="symbol" [disabled]="action() === 'candles'"
+                  [attr.aria-pressed]="selected()?.instrumentToken === row.instrumentToken" (click)="select(row)">{{row.tradingsymbol}}</button></td>
+            <td>{{row.name || '—'}}</td><td>{{row.exchange}}</td><td>{{row.sector || '—'}}</td>
+          </tr>
+        } @empty { <tr><td colspan="4" class="muted">{{action() === 'refresh' ? 'Loading instruments…' : instruments().length ? 'No instruments match these filters.' : 'Sync instruments to populate the explorer.'}}</td></tr> }
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="panel history">
+    <h2>Historical candles</h2>
+    <form (ngSubmit)="fetchCandles()">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Selected instrument</mat-label>
+        <input matInput readonly [value]="selected() ? selected()?.tradingsymbol + ' · ' + selected()?.exchange : 'Select a symbol in the explorer'">
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Interval</mat-label>
+        <mat-select name="interval" [(ngModel)]="interval">
+          @for (option of intervals; track option[0]) { <mat-option [value]="option[0]">{{option[1]}}</mat-option> }
+        </mat-select>
+      </mat-form-field>
+      <div class="dates">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" floatLabel="always">
+          <mat-label>From (IST)</mat-label><input matInput name="from" type="datetime-local" [(ngModel)]="from" required>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" floatLabel="always">
+          <mat-label>To (IST)</mat-label><input matInput name="to" type="datetime-local" [(ngModel)]="to" required>
+        </mat-form-field>
+      </div>
+      <button mat-flat-button [disabled]="!!action() || !selected() || !status()?.accessTokenConfigured || !from || !to">
+        {{action() === 'candles' ? 'Fetching…' : 'Fetch candles'}}
+      </button>
+    </form>
+    @if (!status()?.accessTokenConfigured) { <p class="hint muted">Connect Kite to fetch candles.</p> }
+    @else if (!selected()) { <p class="hint muted">Select a symbol to fetch candles.</p> }
+  </section>
+</div>
+
+@if (candles(); as rows) {
+  <section class="panel results">
+    <h2>{{selected()?.tradingsymbol}} candle history</h2>
+    @if (rows.length) {
+      <div class="table-wrap instruments"><table class="data-table">
+        <thead><tr><th scope="col">Time (IST)</th><th scope="col" class="number">Open</th><th scope="col" class="number">High</th><th scope="col" class="number">Low</th><th scope="col" class="number">Close</th><th scope="col" class="number">Volume</th></tr></thead>
+        <tbody>
+          @for (row of rows; track row.timestamp) {
+            <tr><td>{{row.timestamp | date:'dd MMM HH:mm':'+0530'}}</td><td class="number">{{row.open | number:'1.2-2'}}</td><td class="number">{{row.high | number:'1.2-2'}}</td><td class="number">{{row.low | number:'1.2-2'}}</td><td class="number">{{row.close | number:'1.2-2'}}</td><td class="number">{{row.volume | number}}</td></tr>
+          }
+        </tbody>
+      </table></div>
+    } @else { <p class="muted">No candles for the selected range.</p> }
+  </section>
+}

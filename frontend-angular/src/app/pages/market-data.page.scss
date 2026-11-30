@@ -1,0 +1,32 @@
+.page-heading,.section-heading,.connection { display:flex; align-items:center; gap:14px; }
+.page-heading { margin-bottom:22px; }
+.section-heading { justify-content:space-between; margin-bottom:18px; }
+h2 { margin:0; font-size:1.15rem; letter-spacing:-.018em; }
+.connection { flex-wrap:wrap; margin-bottom:20px; padding:16px 20px; }
+.connection-icon { display:grid; place-items:center; width:42px; height:42px; border-radius:10px; background:var(--accent-subtle); color:var(--accent-primary); font-size:1.3rem; }
+.connect { margin-left:auto; }
+.badge { padding:4px 9px; border-radius:20px; color:#824400; background:#fff0d4; font-size:.8rem; font-weight:650; }
+.badge.connected { color:var(--accent-primary); background:var(--accent-subtle); }
+.badge.neutral { color:var(--text-secondary); background:var(--bg-panel-elevated); }
+.market-grid { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); gap:20px; align-items:stretch; }
+.market-grid > .panel,.results { padding:22px; }
+.filters,.dates { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:14px; }
+.filters { margin-bottom:18px; }
+.dates { grid-template-columns:repeat(2,minmax(0,1fr)); }
+form { display:grid; gap:14px; margin-top:18px; }
+mat-form-field { width:100%; min-width:0; background:var(--bg-hover); border-radius:9px; }
+button[mat-flat-button],button[mat-stroked-button] { border-radius:9px; }
+form button { min-height:44px; }
+.instruments { max-height:440px; border:1px solid var(--border-hairline); border-radius:10px; }
+.data-table th { position:sticky; top:0; z-index:1; }
+.data-table tbody tr:last-child td { border-bottom:none; }
+.data-table td:first-child { padding-block:4px; }
+.symbol { font-weight:750; }
+tr.selected { background:var(--accent-subtle); }
+.hint { padding-top:14px; margin:16px 0 0; border-top:1px solid var(--border-hairline); text-align:center; }
+.feedback { padding:12px 16px; background:var(--market-down-subtle); border-radius:9px; }
+.results { margin-top:20px; }
+.results h2 { margin-bottom:14px; }
+@media(max-width:1050px) { .dates { grid-template-columns:1fr; } }
+@media(max-width:850px) { .market-grid { grid-template-columns:1fr; } }
+@media(max-width:460px) { .filters { grid-template-columns:1fr; } .connect { margin-left:0; } .section-heading { flex-wrap:wrap; } }
