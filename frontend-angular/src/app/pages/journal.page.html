@@ -1,0 +1,104 @@
+<header class="heading">
+  <div><h1>Paper journal</h1><p class="muted">Record and review today’s simulated trades.</p></div>
+  <div class="buttons">
+    <button mat-stroked-button (click)="refresh()" [disabled]="busy()">{{busy() ? 'Working…' : 'Refresh'}}</button>
+    <a mat-stroked-button href="/api/v1/paper-trades/export">Export CSV</a>
+  </div>
+</header>
+@if (error()) { <p class="feedback error" role="alert">{{error()}}</p> }
+@if (notice()) { <p class="feedback" role="status">{{notice()}}</p> }
+
+<section class="metrics" aria-label="Session summary">
+  <div class="panel metric"><span>Intents today</span><strong>{{summary()?.initiatedTrades ?? '—'}}</strong></div>
+  <div class="panel metric"><span>Open positions</span><strong>{{summary()?.openPositions ?? '—'}}</strong></div>
+  <div class="panel metric"><span>Realised P&amp;L</span><strong [class.loss]="(summary()?.realisedPnl ?? 0) < 0">{{(summary()?.realisedPnl | currency:'INR') ?? '—'}}</strong></div>
+  <div class="panel metric"><span>Risk remaining</span><strong>{{(summary()?.remainingDailyRiskCapacity | currency:'INR') ?? '—'}}</strong></div>
+</section>
+
+<div class="journal-grid">
+  <section class="panel history">
+    <h2><qp-icon name="book" /> Trade history</h2>
+    @if (trades().length) {
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th scope="col">Trade</th><th scope="col">Status</th><th scope="col" class="number">Entry / exit</th><th scope="col" class="number">Net P&amp;L</th><th scope="col">Actions</th></tr></thead>
+          <tbody>
+          @for (trade of trades(); track trade.id) {
+            <tr>
+              <td><strong>{{trade.symbol}}</strong><small>{{trade.side}} · {{trade.filledQuantity ?? trade.intendedQuantity}} shares</small></td>
+              <td><span class="badge" [class.open]="trade.status === 'OPEN'">{{trade.status}}</span></td>
+              <td class="number">{{(trade.actualEntryPrice ?? trade.intendedEntryPrice) | currency:'INR'}}<small>{{(trade.actualExitPrice | currency:'INR') ?? '—'}}</small></td>
+              <td class="number" [class.loss]="(trade.netPnl ?? 0) < 0">{{(trade.netPnl | currency:'INR') ?? '—'}}</td>
+              <td><div class="row-actions">
+                @if (trade.status === 'INTENDED') {
+                  <button mat-button (click)="select(trade, 'fill')" [disabled]="busy()">Fill</button>
+                  <button mat-button (click)="cancel(trade)" [disabled]="busy()">Cancel</button>
+                }
+                @if (trade.status === 'OPEN') { <button mat-button (click)="select(trade, 'close')" [disabled]="busy()">Close</button> }
+                <button mat-button (click)="select(trade, 'replay')" [disabled]="busy()">Replay</button>
+              </div></td>
+            </tr>
+          }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="empty muted" role="status">{{busy() && !loaded() ? 'Loading paper trades…' : loaded() ? 'No paper trades recorded today.' : 'Trade history unavailable.'}}</p>
+    }
+
+    @if (action(); as active) {
+      <section class="trade-detail">
+        <div class="heading">
+          <h3>{{active.trade.symbol}} · {{active.type === 'replay' ? 'Trade replay' : active.type === 'fill' ? 'Record fill' : 'Record exit'}}</h3>
+          <button mat-button (click)="action.set(null)" [disabled]="busy()">Dismiss</button>
+        </div>
+        @if (active.type === 'replay') {
+          @if (active.trade.strategy) { <p class="muted">Strategy · {{active.trade.strategy}}</p> }
+          @if (active.trade.notes) { <p class="muted">{{active.trade.notes}}</p> }
+          <ol class="timeline">
+            @for (event of replay(); track $index) {
+              <li><strong>{{event.event.replaceAll('_',' ')}}</strong><small>{{event.occurredAt | date:'dd MMM HH:mm:ss':'+0530'}} IST @if (event.price != null) { · {{event.price | currency:'INR'}} }</small><p>{{event.details}}</p></li>
+            } @empty { <li class="muted">{{busy() ? 'Loading replay…' : error() ? 'Replay unavailable.' : 'No replay events.'}}</li> }
+          </ol>
+        } @else {
+          <form #execution="ngForm" (ngSubmit)="execution.valid && record(active)">
+            <div class="fields">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{active.type === 'fill' ? 'Fill price (₹)' : 'Exit price (₹)'}}</mat-label>
+                <input matInput type="number" name="price" min="0.01" step="0.01" [(ngModel)]="price" required>
+              </mat-form-field>
+              @if (active.type === 'fill') {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Filled quantity</mat-label><input matInput type="number" name="quantity" min="1" [max]="active.trade.intendedQuantity" step="1" [(ngModel)]="quantity" required></mat-form-field>
+              } @else {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Brokerage (₹)</mat-label><input matInput type="number" name="brokerage" min="0" step="0.01" [(ngModel)]="brokerage" required></mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Exit reason</mat-label><mat-select name="exitReason" [(ngModel)]="exitReason">
+                    <mat-option value="MANUAL">Manual</mat-option><mat-option value="STOP_LOSS">Stop loss</mat-option><mat-option value="TARGET">Target</mat-option><mat-option value="END_OF_DAY">End of day</mat-option>
+                  </mat-select>
+                </mat-form-field>
+              }
+            </div>
+            <button mat-flat-button [disabled]="execution.invalid || busy()">Save {{active.type === 'fill' ? 'fill' : 'exit'}}</button>
+          </form>
+        }
+      </section>
+    }
+  </section>
+
+  <section class="panel entry">
+    <h2><qp-icon name="flag" /> New trade intent</h2>
+    <form #plan="ngForm" (ngSubmit)="plan.valid && create()">
+      <div class="fields">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Symbol</mat-label><input matInput name="symbol" [(ngModel)]="intent.symbol" required></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Side</mat-label><mat-select name="side" [(ngModel)]="intent.side"><mat-option value="BUY">Buy</mat-option><mat-option value="SELL">Sell</mat-option></mat-select></mat-form-field>
+        @for (field of intentPrices; track field.key) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>{{field.label}}</mat-label><input matInput type="number" min="0.01" step="0.01" [name]="field.key" [(ngModel)]="intent[field.key]" required></mat-form-field>
+        }
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Quantity</mat-label><input matInput type="number" name="intendedQuantity" min="1" step="1" [(ngModel)]="intent.intendedQuantity" required></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Strategy</mat-label><input matInput name="strategy" [(ngModel)]="intent.strategy"></mat-form-field>
+      </div>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Notes</mat-label><textarea matInput name="notes" rows="3" [(ngModel)]="intent.notes"></textarea></mat-form-field>
+      <button mat-flat-button [disabled]="busy() || plan.invalid || !intent.symbol.trim()">Record intent</button>
+    </form>
+  </section>
+</div>

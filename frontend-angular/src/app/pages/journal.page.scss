@@ -1,0 +1,38 @@
+:host { display:block; max-width:1450px; margin-inline:auto; }
+.heading,.buttons,h2,.row-actions { display:flex; align-items:center; gap:10px; }
+.heading { justify-content:space-between; }
+.heading p { margin:5px 0 0; }
+.buttons,.row-actions { flex-wrap:wrap; }
+.metrics,.journal-grid,.fields { display:grid; gap:14px; }
+.metrics { grid-template-columns:repeat(4,minmax(0,1fr)); margin:22px 0 16px; }
+.metric { border-top:3px solid var(--border-strong); }
+.metric span,small { color:var(--text-secondary); }
+.metric strong { display:block; margin-top:4px; font-size:clamp(1.15rem,2vw,1.6rem); font-variant-numeric:tabular-nums; }
+.journal-grid { grid-template-columns:minmax(0,1.8fr) minmax(320px,1fr); align-items:start; }
+h2 { margin:0 0 16px; font-size:1.1rem; }
+h2 qp-icon { color:var(--accent-primary); }
+small { display:block; margin-top:4px; }
+.table-wrap { border:1px solid var(--border-hairline); border-radius:12px; }
+.data-table td { vertical-align:top; }
+.data-table tbody tr:last-child td { border-bottom:0; }
+.row-actions { gap:0; }
+.row-actions button { min-width:auto; padding-inline:8px; }
+.badge { padding:4px 7px; border-radius:6px; background:var(--bg-panel-elevated); color:var(--text-secondary); font-size:.74rem; font-weight:650; }
+.badge.open,.feedback { background:var(--accent-subtle); color:var(--accent-primary); }
+.feedback { padding:10px 14px; border-radius:10px; }
+.feedback.error { background:var(--market-down-subtle); color:var(--market-down); }
+.loss { color:var(--market-down); }
+.empty { padding:20px 14px; background:var(--bg-canvas); border-radius:10px; margin:0; }
+form { display:grid; gap:14px; }
+.fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+mat-form-field { width:100%; min-width:0; }
+.trade-detail { margin-top:18px; padding:14px; background:var(--bg-canvas); border-radius:10px; }
+.trade-detail h3 { margin:0; font-size:1rem; }
+.trade-detail form { margin-top:12px; }
+.trade-detail form button { justify-self:start; }
+.timeline { padding-left:22px; }
+.timeline li { padding:8px 0; border-bottom:1px solid var(--border-hairline); }
+.timeline p { margin:6px 0 0; overflow-wrap:anywhere; }
+@media(max-width:960px) { .journal-grid { grid-template-columns:1fr; } }
+@media(max-width:620px) { .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .heading { flex-wrap:wrap; } }
+@media(max-width:380px) { .fields { grid-template-columns:1fr; } }
