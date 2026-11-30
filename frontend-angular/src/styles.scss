@@ -2,7 +2,7 @@
 @use './styles/tokens';
 
 html {
-  @include mat.theme((color: mat.$azure-palette, typography: (plain-family: Inter, brand-family: Inter), density: 0));
+  @include mat.theme((color: mat.$violet-palette, typography: (plain-family: Inter, brand-family: Inter), density: 0));
   --mat-sys-surface: var(--bg-panel);
   --mat-sys-surface-container: var(--bg-panel);
   --mat-sys-surface-container-high: var(--bg-panel-elevated);
@@ -24,3 +24,10 @@ h2 { margin:0 0 14px; font-size:1rem; }
 .muted { color:var(--text-secondary); }
 [role=alert] { color:var(--status-error); }
 :focus-visible { outline:2px solid var(--accent-primary); outline-offset:3px; }
+
+.table-wrap { overflow:auto; }
+.data-table { width:100%; border-collapse:collapse; text-align:left; }
+.data-table th, .data-table td { padding:10px 12px; border-bottom:1px solid var(--border-hairline); white-space:nowrap; }
+.data-table th { background:var(--bg-panel-elevated); color:var(--text-primary); font-weight:650; }
+.data-table tbody tr:hover { background:var(--bg-hover); }
+.data-table .number { text-align:right; font-variant-numeric:tabular-nums; }

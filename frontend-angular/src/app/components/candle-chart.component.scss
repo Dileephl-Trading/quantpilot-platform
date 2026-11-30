@@ -1,0 +1,10 @@
+.chart { display:grid; grid-template-columns:minmax(0,1fr) 64px; min-height:230px; margin-top:16px; }
+.plot { position:relative; border-bottom:1px solid var(--border-strong); background:repeating-linear-gradient(to bottom,var(--chart-grid) 0 1px,transparent 1px 25%); }
+.scale,.times { font-size:.75rem; font-variant-numeric:tabular-nums; }
+.scale { display:flex; flex-direction:column; justify-content:space-between; text-align:right; color:var(--text-secondary); }
+.times { display:flex; justify-content:space-between; margin:8px 64px 0 0; }
+.bar { position:absolute; height:100%; top:0; transform:translateX(-50%); color:var(--market-up); }
+.bar.falling { color:var(--market-down); }
+.wick,.body { position:absolute; background:currentColor; min-height:1px; }
+.wick { left:50%; width:1px; } .body { width:100%; border-radius:1px; }
+.empty { display:grid; min-height:160px; place-items:center; text-align:center; }

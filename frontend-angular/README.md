@@ -11,7 +11,7 @@ npm start
 
 Open http://localhost:4200. The development proxy forwards `/api` to port 8080. Update proxy.conf.json if your backend listens elsewhere. For the static build, run `npm run build` and serve dist/quantpilot/browser with a fallback to index.html and a same-origin /api proxy.
 
-Choose Slate, Daylight, or Color vision from the theme selector. The preference is saved in this browser. Pages are in src/app/pages, reusable views are in src/app/components, and the API client is in src/app/core.
+The dashboard uses the Aurora light theme. Pages are in src/app/pages, reusable views are in src/app/components, and the API client is in src/app/core.
 
 ## Docker Compose
 

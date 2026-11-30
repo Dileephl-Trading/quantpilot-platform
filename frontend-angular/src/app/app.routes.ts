@@ -3,39 +3,48 @@ import { Routes } from '@angular/router';
 export const navigation = [
   {
     "path": "/overview",
-    "label": "Overview"
+    "label": "Overview",
+    "icon": "grid"
   },
   {
     "path": "/scanner",
-    "label": "Scanner"
+    "label": "Scanner",
+    "icon": "scan"
   },
   {
     "path": "/market-data",
-    "label": "Market data"
+    "label": "Market data",
+    "icon": "chart"
   },
   {
     "path": "/signals",
-    "label": "Signal history"
+    "label": "Signal history",
+    "icon": "trend"
   },
   {
     "path": "/execution",
-    "label": "Execution"
+    "label": "Execution",
+    "icon": "bolt"
   },
   {
     "path": "/orders",
-    "label": "Placed orders"
+    "label": "Placed orders",
+    "icon": "orders"
   },
   {
     "path": "/journal",
-    "label": "Paper journal"
+    "label": "Paper journal",
+    "icon": "book"
   },
   {
     "path": "/settings",
-    "label": "Trading profile"
+    "label": "Trading profile",
+    "icon": "settings"
   },
   {
     "path": "/audit",
-    "label": "Audit log"
+    "label": "Audit log",
+    "icon": "audit"
   }
 ];
 export const routes: Routes = [

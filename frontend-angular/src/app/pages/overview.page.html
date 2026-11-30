@@ -1,0 +1,71 @@
+<div class="page-heading">
+  <div><h1>Trading overview</h1>
+    @if (profile(); as current) {
+      <p class="muted">{{current.mode}} mode @if (current.killSwitchEnabled) { · Kill switch enabled }</p>
+    }
+  </div>
+  <button mat-stroked-button (click)="refresh()" [disabled]="loading()">Refresh</button>
+</div>
+@if (errors().length) {
+  <p role="alert">Could not refresh {{errors().join(', ')}}. Previously loaded values may be stale.</p>
+}
+<section class="metrics" aria-label="Trading limits">
+  @for (metric of metrics(); track metric.label) {
+    <mat-card class="panel metric"><span class="metric-icon"><qp-icon [name]="metric.icon" /></span>
+      <div><span class="muted">{{metric.label}}</span><strong class="tabular-price">{{(metric.value | currency:'INR':'symbol':'1.0-2') ?? '—'}}</strong></div>
+    </mat-card>
+  }
+</section>
+<div class="dashboard">
+  <div class="stack">
+    <mat-card class="panel">
+      <div class="section-heading"><h2>Watchlist</h2><a mat-button routerLink="/scanner">Manage</a></div>
+      <div class="table-wrap"><table class="data-table">
+        <thead><tr><th scope="col">Symbol</th><th scope="col" class="number">Last tick</th></tr></thead>
+        <tbody>
+          @for (row of watchlist(); track row.instrumentToken) {
+            <tr [class.selected]="selectedToken() === row.instrumentToken">
+              <td><button mat-button [attr.aria-pressed]="selectedToken() === row.instrumentToken" (click)="selectedToken.set(row.instrumentToken)">{{row.symbol}}</button></td>
+              <td class="number">{{(feed()?.latestPrices?.[row.instrumentToken] | currency:'INR') ?? '—'}}</td>
+            </tr>
+          } @empty { <tr><td colspan="2" class="muted">{{loading() ? 'Loading watchlist…' : 'Add symbols from Scanner.'}}</td></tr> }
+        </tbody>
+      </table></div>
+      @if (feed(); as market) { <p class="muted feed">Market feed · {{market.state}}</p> }
+    </mat-card>
+    <mat-card class="panel">
+      <h2>Paper trading summary</h2>
+      <dl>
+        <div><dt>Initiated trades</dt><dd>{{summary()?.initiatedTrades ?? '—'}}</dd></div>
+        <div><dt>Realised P&amp;L</dt><dd>{{(summary()?.realisedPnl | currency:'INR') ?? '—'}}</dd></div>
+        <div><dt>Daily risk remaining</dt><dd>{{(summary()?.remainingDailyRiskCapacity | currency:'INR') ?? '—'}}</dd></div>
+      </dl>
+    </mat-card>
+  </div>
+  <div class="stack">
+    <mat-card class="panel">
+      <div class="section-heading"><h2>Trading activity</h2><a mat-button routerLink="/orders">View orders</a></div>
+      <div class="table-wrap"><table class="data-table">
+        <thead><tr><th scope="col">Time (IST)</th><th scope="col">Symbol</th><th scope="col">Side</th><th scope="col" class="number">Qty</th><th scope="col" class="number">Price</th><th scope="col">Status</th></tr></thead>
+        <tbody>
+          @for (order of orders(); track order.orderId) {
+            <tr>
+              <td>{{order.createdAt | date:'dd MMM HH:mm':'+0530'}}</td>
+              <td><strong>{{order.symbol}}</strong></td>
+              <td><span class="side" [class.sell]="order.entrySide === 'SELL'">{{order.entrySide}}</span></td>
+              <td class="number">{{order.entryFilledQuantity || order.entryQuantity | number}}</td>
+              <td class="number">{{(order.entryAveragePrice ?? order.entryRequestedPrice | currency:'INR') ?? '—'}}</td>
+              <td><span class="order-status">@if (order.entryStatus === 'COMPLETE' || order.entryStatus === 'PENDING') {
+                <qp-icon [name]="order.entryStatus === 'COMPLETE' ? 'check' : 'clock'" />
+              }{{orderStatus(order.entryStatus)}}</span></td>
+            </tr>
+          } @empty { <tr><td colspan="6" class="muted">{{loading() ? 'Loading orders…' : 'No recent orders.'}}</td></tr> }
+        </tbody>
+      </table></div>
+    </mat-card>
+    <mat-card class="panel">
+      <div class="section-heading"><h2>{{selected()?.symbol ?? 'Price chart'}}</h2><span class="muted">Completed candles</span></div>
+      <qp-candle-chart [candles]="selectedCandles()" />
+    </mat-card>
+  </div>
+</div>

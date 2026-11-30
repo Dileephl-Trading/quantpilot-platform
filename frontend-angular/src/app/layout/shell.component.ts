@@ -4,13 +4,13 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
+import { IconComponent } from '../components/icon.component';
 import { ApiService } from '../core/api.service';
 import { navigation } from '../app.routes';
 
 @Component({
   selector: 'qp-shell',
-  imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule],
+  imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet, MatButtonModule, MatFormFieldModule, MatInputModule, IconComponent],
   templateUrl: './shell.component.html',
   styleUrl: './shell.component.scss'
 })
@@ -22,20 +22,14 @@ export class ShellComponent {
   readonly error = signal('');
   username = '';
   password = '';
-  theme = localStorage.getItem('quantpilot-angular-theme') ?? 'slate';
   constructor() {
-    this.setTheme(this.theme);
+    document.documentElement.dataset['theme'] = 'aurora';
     void this.restore();
   }
   async restore() {
     try { await this.api.request('auth/me'); this.api.authenticated.set(true); }
     catch { this.api.authenticated.set(false); }
     finally { this.loading.set(false); }
-  }
-  setTheme(value: string) {
-    this.theme = ['slate', 'daylight', 'cvd'].includes(value) ? value : 'slate';
-    document.documentElement.dataset['theme'] = this.theme;
-    localStorage.setItem('quantpilot-angular-theme', this.theme);
   }
   async login() {
     this.busy.set(true); this.error.set('');

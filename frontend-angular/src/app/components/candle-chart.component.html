@@ -1,0 +1,16 @@
+@if (plot(); as chart) {
+  <div class="chart" role="img" aria-label="Recent completed price candles">
+    <div class="plot" aria-hidden="true">
+      @for (bar of chart.bars; track bar.time) {
+        <div class="bar" [class.falling]="!bar.rising" [style.left.%]="bar.x" [style.width.%]="66 / chart.bars.length" [title]="bar.title">
+          <span class="wick" [style.top.%]="bar.wickTop" [style.height.%]="bar.wickHeight"></span>
+          <span class="body" [style.top.%]="bar.bodyTop" [style.height.%]="bar.bodyHeight"></span>
+        </div>
+      }
+    </div>
+    <div class="scale" aria-hidden="true">@for (tick of chart.ticks; track $index) { <span>{{tick | number:'1.2-2'}}</span> }</div>
+  </div>
+  <div class="times muted"><span>{{chart.start | date:'dd MMM HH:mm':'+0530'}}</span><span>{{chart.end | date:'dd MMM HH:mm':'+0530'}} IST</span></div>
+} @else {
+  <p class="empty muted">No completed candles for this symbol. Use the Scanner to start the market monitor.</p>
+}
