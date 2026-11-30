@@ -1,6 +1,6 @@
 # QuantPilot Angular frontend
 
-This application runs alongside the React frontend. It uses the same Spring Boot API and session cookies.
+QuantPilot uses Angular Material and connects to the Spring Boot API with session cookies.
 
 Use Node.js 22. From this directory, run:
 
@@ -18,11 +18,9 @@ Choose Slate, Daylight, or Color vision from the theme selector. The preference 
 From the repository root, using the existing Compose `.env`:
 
 ```sh
-docker compose --profile angular up --build -d
+docker compose up --build -d
 ```
 
-Angular is at http://127.0.0.1:8081 and React is at http://127.0.0.1:8080.
-Both frontends use the same backend and PostgreSQL service. Angular's Nginx
-proxies `/api/` to the backend and supports direct navigation to Angular routes.
-If Kite's configured redirect URL points to React, the OAuth callback uses
-that configured URL.
+Angular is at http://127.0.0.1:8080. Nginx forwards `/api/` to the backend and supports direct navigation to Angular routes.
+
+If you previously started the opt-in `frontend-angular` container on port 8081, remove that orphan when upgrading this Compose project by adding `--remove-orphans` to the command above.

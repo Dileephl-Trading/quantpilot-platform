@@ -7,7 +7,7 @@ A local, two-service application for evaluating intraday candle data and maintai
 ```text
 market-signal-scanner/
 ├── backend/       Spring Boot API, risk engine, PostgreSQL persistence and tests
-├── frontend/      React + Vite trading workspace UI
+├── frontend-angular/  Angular + Material trading workspace UI
 ├── .github/       Continuous-integration workflow
 └── README.md
 ```
@@ -37,7 +37,7 @@ The local production-like stack is intentionally bound to `127.0.0.1`; it is not
 - Spring Boot API with Hikari connection pooling, Flyway migrations and health checks
 - An immutable audit-event table for profile and trade lifecycle changes
 - Pessimistic profile locks and versioned trade rows to prevent simultaneous risk decisions from consuming the same limits
-- React built into Nginx, with `/api` reverse-proxied to the internal backend service
+- Angular built into Nginx, with `/api` reverse-proxied to the internal backend service
 
 Create your local, uncommitted secret file once:
 
@@ -80,7 +80,7 @@ For development outside Docker, first start PostgreSQL through Docker Compose an
 
 ## Separate frontend service
 
-The UI is a separate Vite + React service in [`frontend/`](frontend/). It is intentionally independent from the Spring Boot process, but proxies `/api` calls to the local backend during development.
+The UI is a separate Angular service in [`frontend-angular/`](frontend-angular/). It is intentionally independent from the Spring Boot process, but proxies `/api` calls to the local backend during development.
 
 Start the backend in one terminal:
 
@@ -92,12 +92,12 @@ mvn spring-boot:run
 Then start the frontend in another:
 
 ```bash
-cd frontend
+cd frontend-angular
 npm ci
-npm run dev
+npm start
 ```
 
-Open `http://localhost:5173`. The interface exposes the local trading profile, order-risk preview, controlled execution console and, when Kite has been configured, the market-data workspace. Live execution remains disabled by default and is only armed through environment configuration plus the LIVE profile.
+Open `http://localhost:4200`. The interface exposes the local trading profile, order-risk preview, controlled execution console and, when Kite has been configured, the market-data workspace. Live execution remains disabled by default and is only armed through environment configuration plus the LIVE profile.
 
 ## Configurable paper-trading foundation
 
@@ -208,7 +208,7 @@ The live-alert endpoints are read-only:
 
 Scanner strategy settings are available through `GET` and `PUT /api/v1/scanner/config`. Runtime changes affect the current application run; environment variables remain the startup defaults.
 
-The frontend uses a relative `/api` base by default and accepts `VITE_API_BASE_URL` at build time. This keeps the same UI usable in the local browser now and in a future privately installed mobile wrapper without changing the backend contracts. Mobile access to a desktop-hosted backend will require an explicitly secured LAN/API configuration; the current backend remains bound to localhost for safety.
+The frontend uses same-origin `/api` requests. Nginx proxies them in Docker, and the Angular development server uses `frontend-angular/proxy.conf.json`.
 
 ## Paper-trade safety gate
 
