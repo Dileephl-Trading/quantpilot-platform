@@ -34,7 +34,7 @@
         <mat-label>Sector</mat-label>
         <mat-select [disabled]="!!action()" [value]="sector()" (selectionChange)="sector.set($event.value)">
           <mat-option value="">All sectors</mat-option>
-          @for (sector of sectors(); track sector) { <mat-option [value]="sector">{{sector}}</mat-option> }
+          @for (sector of sectors; track sector) { <mat-option [value]="sector">{{sector}}</mat-option> }
         </mat-select>
       </mat-form-field>
       <button mat-stroked-button [disabled]="!!action()">{{action() === 'search' ? 'Searching…' : 'Search'}}</button>
