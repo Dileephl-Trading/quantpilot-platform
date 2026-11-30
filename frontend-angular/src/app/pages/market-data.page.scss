@@ -17,8 +17,10 @@ form { display:grid; gap:14px; margin-top:18px; }
 mat-form-field { width:100%; min-width:0; }
 button[mat-flat-button],button[mat-stroked-button] { border-radius:9px; }
 form button { min-height:44px; }
-.instruments { max-height:440px; border:1px solid var(--border-hairline); border-radius:10px; }
-.data-table th { position:sticky; top:0; z-index:1; }
+.instruments { isolation:isolate; max-height:440px; border:1px solid var(--border-hairline); border-radius:10px; }
+.instruments thead { position:sticky; top:0; z-index:2; }
+.instruments thead th { background:var(--bg-panel-elevated); }
+.instruments tbody { position:relative; z-index:0; }
 .data-table tbody tr:last-child td { border-bottom:none; }
 .data-table td:first-child { padding-block:4px; }
 .symbol { font-weight:750; }
