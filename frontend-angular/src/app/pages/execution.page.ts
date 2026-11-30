@@ -1,177 +1,96 @@
-import { Component } from '@angular/core';
-import { WorkspaceComponent } from '../components/workspace.component';
-import { Workspace } from '../models/workspace';
+import { CurrencyPipe } from '@angular/common';
+import { Component, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
+import { ApiService } from '../core/api.service';
+import { IconComponent } from '../components/icon.component';
+
+interface Automation { enabled: boolean; sessionConnected: boolean; killSwitchEnabled: boolean; uncertainBrokerState: boolean; }
+interface Preview { allowed: boolean; maxAllowedQuantity: number; proposedRisk: number; reasons: string[]; executionMode: string; }
 
 @Component({
-  imports: [WorkspaceComponent],
-  template: '<qp-workspace [definition]="definition" />'
+  imports: [FormsModule, RouterLink, CurrencyPipe, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, IconComponent],
+  templateUrl: './execution.page.html',
+  styleUrl: './execution.page.scss'
 })
 export class ExecutionPage {
-  readonly definition: Workspace = {
-  "title": "Execution",
-  "datasets": [
-    {
-      "title": "Automation",
-      "endpoint": "automation/status",
-      "columns": [
-        {
-          "key": "enabled",
-          "label": "Enabled"
-        },
-        {
-          "key": "sessionConnected",
-          "label": "Kite connected"
-        },
-        {
-          "key": "killSwitchEnabled",
-          "label": "Kill switch"
-        },
-        {
-          "key": "uncertainBrokerState",
-          "label": "Broker state uncertain"
-        }
-      ],
-      "paginated": false
-    }
-  ],
-  "tasks": [
-    {
-      "label": "Preview risk",
-      "endpoint": "execution/preview",
-      "method": "POST",
-      "fields": [
-        {
-          "key": "symbol",
-          "label": "Symbol",
-          "optional": false
-        },
-        {
-          "key": "side",
-          "label": "Side",
-          "options": [
-            "BUY",
-            "SELL"
-          ]
-        },
-        {
-          "key": "entryPrice",
-          "label": "Entry price",
-          "type": "number"
-        },
-        {
-          "key": "stopPrice",
-          "label": "Stop price",
-          "type": "number"
-        },
-        {
-          "key": "quantity",
-          "label": "Quantity",
-          "type": "number"
-        }
-      ],
-      "defaults": {
-        "symbol": "SBIN",
-        "side": "BUY",
-        "quantity": 1
+  private readonly api = inject(ApiService);
+  readonly status = signal<Automation | null>(null);
+  readonly preview = signal<Preview | null>(null);
+  readonly action = signal('');
+  readonly error = signal('');
+  readonly notice = signal('');
+  readonly sides = ['BUY', 'SELL'];
+  readonly orderTypes = ['LIMIT', 'MARKET', 'SL', 'SL-M'];
+  readonly exchanges = ['NSE', 'BSE'];
+  readonly products = ['MIS', 'CNC'];
+  readonly prices = [{ key: 'price', label: 'Expected entry (₹)' }, { key: 'stopPrice', label: 'Protective stop (₹)' }] as const;
+  readonly ticket = { symbol: 'SBIN', side: 'BUY', quantity: 1, orderType: 'LIMIT', price: null as number | null,
+    stopPrice: null as number | null, triggerPrice: null as number | null, product: 'MIS', exchange: 'NSE', validity: 'DAY' };
+  cancelId = '';
+  private pendingSubmission: { fingerprint: string; key: string } | null = null;
+
+  constructor() { void this.refresh(); }
+  get needsTrigger() { return this.ticket.orderType === 'SL' || this.ticket.orderType === 'SL-M'; }
+
+  refresh() {
+    return this.run('status', async () => this.status.set(await this.api.request<Automation>('automation/status')));
+  }
+
+  checkRisk() {
+    this.preview.set(null);
+    const { symbol, side, quantity, price, stopPrice } = this.ticket;
+    return this.run('preview', async () => {
+      const result = await this.api.request<Preview>('execution/preview', 'POST',
+        { symbol: symbol.trim().toUpperCase(), side, quantity, entryPrice: price, stopPrice });
+      if (this.ticket.symbol === symbol && this.ticket.side === side && this.ticket.quantity === quantity &&
+          this.ticket.price === price && this.ticket.stopPrice === stopPrice) this.preview.set(result);
+    });
+  }
+
+  submit() {
+    const order = { ...this.ticket, symbol: this.ticket.symbol.trim().toUpperCase(),
+      triggerPrice: this.needsTrigger ? this.ticket.triggerPrice : null };
+    if (!window.confirm('Submit live ' + order.side + ' order for ' + order.quantity + ' ' + order.symbol + ' to Kite?')) return;
+    return this.run('submit', async () => {
+      const [profile, broker] = await Promise.all([
+        this.api.request<{ mode: string; killSwitchEnabled: boolean }>('profile'),
+        this.api.request<{ executionState: string; accessTokenConfigured: boolean }>('integrations/zerodha/status')
+      ]);
+      if (profile.mode !== 'LIVE' || profile.killSwitchEnabled ||
+          broker.executionState !== 'CONFIGURED_BUT_GATED' || !broker.accessTokenConfigured) {
+        throw new Error('Live execution is locked by the current profile or broker configuration.');
       }
-    },
-    {
-      "label": "Submit live order",
-      "endpoint": "execution/orders",
-      "method": "POST",
-      "fields": [
-        {
-          "key": "symbol",
-          "label": "Symbol",
-          "optional": false
-        },
-        {
-          "key": "side",
-          "label": "Side",
-          "options": [
-            "BUY",
-            "SELL"
-          ]
-        },
-        {
-          "key": "quantity",
-          "label": "Quantity",
-          "type": "number"
-        },
-        {
-          "key": "orderType",
-          "label": "Order type",
-          "options": [
-            "LIMIT",
-            "MARKET",
-            "SL",
-            "SL-M"
-          ]
-        },
-        {
-          "key": "price",
-          "label": "Expected entry price",
-          "type": "number"
-        },
-        {
-          "key": "triggerPrice",
-          "label": "Trigger price",
-          "type": "number",
-          "optional": true
-        },
-        {
-          "key": "stopPrice",
-          "label": "Stop price",
-          "type": "number"
-        },
-        {
-          "key": "product",
-          "label": "Product",
-          "options": [
-            "MIS",
-            "CNC"
-          ]
-        },
-        {
-          "key": "exchange",
-          "label": "Exchange",
-          "options": [
-            "NSE",
-            "BSE"
-          ]
-        },
-        {
-          "key": "validity",
-          "label": "Validity",
-          "options": [
-            "DAY"
-          ]
-        }
-      ],
-      "defaults": {
-        "side": "BUY",
-        "quantity": 1,
-        "orderType": "LIMIT",
-        "product": "MIS",
-        "exchange": "NSE",
-        "validity": "DAY"
-      },
-      "confirm": "Submit this live order to Kite?"
-    },
-    {
-      "label": "Cancel broker order",
-      "endpoint": "execution/orders/:id",
-      "method": "DELETE",
-      "fields": [
-        {
-          "key": "id",
-          "label": "Order ID",
-          "optional": false
-        }
-      ],
-      "rowKey": "id",
-      "confirm": "Request cancellation of this broker order?"
-    }
-  ]
-};
+      const fingerprint = JSON.stringify(order);
+      const key = this.pendingSubmission?.fingerprint === fingerprint ? this.pendingSubmission.key : crypto.randomUUID();
+      this.pendingSubmission = { fingerprint, key };
+      const result = await this.api.request<{ orderId: string }>('execution/orders', 'POST', order, { 'Idempotency-Key': key });
+      this.pendingSubmission = null;
+      this.notice.set('Order submitted · ' + result.orderId + '. Check Placed orders for broker status.');
+    });
+  }
+
+  cancel() {
+    const orderId = this.cancelId.trim();
+    if (!orderId || !window.confirm('Request cancellation of broker order ' + orderId + '?')) return;
+    return this.run('cancel', async () => {
+      await this.api.request('execution/orders/' + encodeURIComponent(orderId), 'DELETE');
+      this.cancelId = '';
+      this.notice.set('Cancellation requested. Check Placed orders for broker status.');
+    });
+  }
+
+  private async run(action: string, work: () => Promise<void>) {
+    if (this.action()) return;
+    this.action.set(action);
+    this.error.set('');
+    this.notice.set('');
+    try { await work(); }
+    catch (error) { this.error.set(error instanceof Error ? error.message : String(error)); }
+    finally { this.action.set(''); }
+  }
 }

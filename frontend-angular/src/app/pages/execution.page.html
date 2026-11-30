@@ -1,0 +1,79 @@
+<header class="heading">
+  <div><h1>Execution</h1><p class="muted">Check risk and manage broker orders.</p></div>
+  <a mat-stroked-button routerLink="/orders">Placed orders</a>
+</header>
+@if (error()) { <p class="feedback error" role="alert">{{error()}}</p> }
+@if (notice()) { <p class="feedback" role="status">{{notice()}}</p> }
+
+<section class="panel status">
+  <h2><qp-icon name="bolt" /> Automation status</h2>
+  @if (status(); as current) {
+    <span class="chip">{{current.enabled ? 'Automation enabled' : 'Automation off'}}</span>
+    <span class="chip">{{current.sessionConnected ? 'Kite connected' : 'Kite disconnected'}}</span>
+    <span class="chip" [class.warning]="current.killSwitchEnabled">Kill switch {{current.killSwitchEnabled ? 'on' : 'off'}}</span>
+    @if (current.uncertainBrokerState) { <span class="chip warning">Broker state uncertain</span> }
+  } @else { <span class="muted">{{action() === 'status' ? 'Loading status…' : 'Status unavailable'}}</span> }
+  <button mat-button (click)="refresh()" [disabled]="!!action()">Refresh status</button>
+</section>
+
+<div class="execution-grid">
+  <section class="panel">
+    <h2><qp-icon name="orders" /> Order ticket</h2>
+    <form #order="ngForm" (ngSubmit)="order.valid && submit()" (input)="preview.set(null)">
+      <div class="fields">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Symbol</mat-label><input matInput name="symbol" [(ngModel)]="ticket.symbol" required></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Side</mat-label>
+          <mat-select name="side" [(ngModel)]="ticket.side" (selectionChange)="preview.set(null)">
+            @for (side of sides; track side) { <mat-option [value]="side">{{side}}</mat-option> }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Quantity</mat-label><input matInput type="number" min="1" step="1" name="quantity" [(ngModel)]="ticket.quantity" required></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Order type</mat-label>
+          <mat-select name="type" [(ngModel)]="ticket.orderType">
+            @for (type of orderTypes; track type) { <mat-option [value]="type">{{type}}</mat-option> }
+          </mat-select>
+        </mat-form-field>
+        @for (field of prices; track field.key) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>{{field.label}}</mat-label><input matInput type="number" min="0.01" step="0.01" [name]="field.key" [(ngModel)]="ticket[field.key]" required></mat-form-field>
+        }
+        @if (needsTrigger) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Trigger price (₹)</mat-label><input matInput type="number" min="0.01" step="0.01" name="triggerPrice" [(ngModel)]="ticket.triggerPrice" required></mat-form-field>
+        }
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Exchange</mat-label>
+          <mat-select name="exchange" [(ngModel)]="ticket.exchange">
+            @for (exchange of exchanges; track exchange) { <mat-option [value]="exchange">{{exchange}}</mat-option> }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Product</mat-label>
+          <mat-select name="product" [(ngModel)]="ticket.product">
+            @for (product of products; track product) { <mat-option [value]="product">{{product}}</mat-option> }
+          </mat-select>
+        </mat-form-field>
+      </div>
+      <div class="buttons">
+        <button mat-stroked-button type="button" (click)="checkRisk()" [disabled]="!!action() || !ticket.symbol.trim() || !ticket.price || !ticket.stopPrice || !ticket.quantity">{{action() === 'preview' ? 'Checking…' : 'Preview risk'}}</button>
+        <button mat-flat-button type="submit" [disabled]="!!action() || order.invalid || !ticket.symbol.trim()">{{action() === 'submit' ? 'Submitting…' : 'Submit live order'}}</button>
+      </div>
+    </form>
+  </section>
+
+  <div class="stack">
+    <section class="panel">
+      <h2><qp-icon name="shield" /> Risk preview</h2>
+      @if (preview(); as risk) {
+        <span class="chip" [class.warning]="!risk.allowed">{{risk.allowed ? 'Within limits' : 'Outside limits'}}</span>
+        <dl><div><dt>Proposed risk</dt><dd>{{risk.proposedRisk | currency:'INR'}}</dd></div>
+          <div><dt>Maximum quantity</dt><dd>{{risk.maxAllowedQuantity}}</dd></div>
+          <div><dt>Execution mode</dt><dd>{{risk.executionMode}}</dd></div></dl>
+        @if (risk.reasons.length) { <ul class="muted">@for (reason of risk.reasons; track $index) { <li>{{reason}}</li> }</ul> }
+      } @else { <p class="empty muted">{{action() === 'preview' ? 'Calculating risk…' : 'Enter an order and select Preview risk.'}}</p> }
+    </section>
+    <section class="panel">
+      <h2>Cancel broker order</h2>
+      <form (ngSubmit)="cancel()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Broker order ID</mat-label><input matInput name="cancelId" [(ngModel)]="cancelId" required></mat-form-field>
+        <button mat-stroked-button [disabled]="!!action() || !cancelId.trim()">{{action() === 'cancel' ? 'Requesting…' : 'Request cancellation'}}</button>
+      </form>
+    </section>
+  </div>
+</div>
