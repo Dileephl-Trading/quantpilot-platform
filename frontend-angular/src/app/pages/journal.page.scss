@@ -36,3 +36,8 @@ mat-form-field { width:100%; min-width:0; }
 @media(max-width:960px) { .journal-grid { grid-template-columns:1fr; } }
 @media(max-width:620px) { .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .heading { flex-wrap:wrap; } }
 @media(max-width:380px) { .fields { grid-template-columns:1fr; } }
+
+@media(max-width:600px) {
+  .panel { padding:14px; }
+  .heading,.page-heading,.section-heading { flex-wrap:wrap; }
+}

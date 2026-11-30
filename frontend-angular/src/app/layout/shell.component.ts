@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -10,13 +11,15 @@ import { navigation } from '../app.routes';
 
 @Component({
   selector: 'qp-shell',
-  imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet, MatButtonModule, MatFormFieldModule, MatInputModule, IconComponent],
+  imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet, MatButtonModule, MatMenuModule, MatFormFieldModule, MatInputModule, IconComponent],
   templateUrl: './shell.component.html',
   styleUrl: './shell.component.scss'
 })
 export class ShellComponent {
   readonly api = inject(ApiService);
   readonly navigation = navigation;
+  readonly primaryNavigation = navigation.filter(item => ['/overview', '/scanner', '/orders', '/journal'].includes(item.path));
+  readonly secondaryNavigation = navigation.filter(item => !this.primaryNavigation.includes(item));
   readonly loading = signal(true);
   readonly busy = signal(false);
   readonly error = signal('');

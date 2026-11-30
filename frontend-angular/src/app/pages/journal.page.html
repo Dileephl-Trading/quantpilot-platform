@@ -20,16 +20,16 @@
     <h2><qp-icon name="book" /> Trade history</h2>
     @if (trades().length) {
       <div class="table-wrap">
-        <table class="data-table">
-          <thead><tr><th scope="col">Trade</th><th scope="col">Status</th><th scope="col" class="number">Entry / exit</th><th scope="col" class="number">Net P&amp;L</th><th scope="col">Actions</th></tr></thead>
-          <tbody>
+        <table class="data-table record-table" role="table">
+          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Trade</th><th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col" class="number">Entry / exit</th><th role="columnheader" scope="col" class="number">Net P&amp;L</th><th role="columnheader" scope="col">Actions</th></tr></thead>
+          <tbody role="rowgroup">
           @for (trade of trades(); track trade.id) {
-            <tr>
-              <td><strong>{{trade.symbol}}</strong><small>{{trade.side}} · {{trade.filledQuantity ?? trade.intendedQuantity}} shares</small></td>
-              <td><span class="badge" [class.open]="trade.status === 'OPEN'">{{trade.status}}</span></td>
-              <td class="number">{{(trade.actualEntryPrice ?? trade.intendedEntryPrice) | currency:'INR'}}<small>{{(trade.actualExitPrice | currency:'INR') ?? '—'}}</small></td>
-              <td class="number" [class.loss]="(trade.netPnl ?? 0) < 0">{{(trade.netPnl | currency:'INR') ?? '—'}}</td>
-              <td><div class="row-actions">
+            <tr role="row">
+              <td role="cell" data-label="Trade"><strong>{{trade.symbol}}</strong><small>{{trade.side}} · {{trade.filledQuantity ?? trade.intendedQuantity}} shares</small></td>
+              <td role="cell" data-label="Status"><span class="badge" [class.open]="trade.status === 'OPEN'">{{trade.status}}</span></td>
+              <td role="cell" data-label="Entry / exit" class="number">{{(trade.actualEntryPrice ?? trade.intendedEntryPrice) | currency:'INR'}}<small>{{(trade.actualExitPrice | currency:'INR') ?? '—'}}</small></td>
+              <td role="cell" data-label="Net P&L" class="number" [class.loss]="(trade.netPnl ?? 0) < 0">{{(trade.netPnl | currency:'INR') ?? '—'}}</td>
+              <td role="cell" data-label="Actions"><div class="row-actions">
                 @if (trade.status === 'INTENDED') {
                   <button mat-button (click)="select(trade, 'fill')" [disabled]="busy()">Fill</button>
                   <button mat-button (click)="cancel(trade)" [disabled]="busy()">Cancel</button>

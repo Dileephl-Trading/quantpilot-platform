@@ -10,17 +10,31 @@
       <button mat-flat-button [disabled]="busy() || !username || !password">Sign in</button>
     </form>
   </main>
+  <nav class="mobile-nav" aria-label="Mobile workspace">
+    @for (item of primaryNavigation; track item.path) {
+      <a [routerLink]="item.path" routerLinkActive="selected" ariaCurrentWhenActive="page">
+        <qp-icon [name]="item.icon" /><span>{{item.path === '/orders' ? 'Orders' : item.path === '/journal' ? 'Journal' : item.label}}</span>
+      </a>
+    }
+    <button type="button" [matMenuTriggerFor]="moreMenu"><qp-icon name="settings" /><span>More</span></button>
+  </nav>
+  <mat-menu #moreMenu="matMenu" yPosition="above">
+    @for (item of secondaryNavigation; track item.path) {
+      <a mat-menu-item [routerLink]="item.path" routerLinkActive="menu-active" ariaCurrentWhenActive="page"><qp-icon [name]="item.icon" /> {{item.label}}</a>
+    }
+    <button mat-menu-item (click)="logout()"><qp-icon name="logout" /> Sign out</button>
+  </mat-menu>
 } @else {
   <header class="toolbar">
     <a class="brand" routerLink="/overview"><qp-icon name="trend" /> QuantPilot</a>
-    <nav aria-label="Workspace">
+    <nav class="desktop-nav" aria-label="Workspace">
       @for (item of navigation; track item.path) {
         <a mat-button [routerLink]="item.path" routerLinkActive="selected" ariaCurrentWhenActive="page">
           <qp-icon [name]="item.icon" />{{item.label}}
         </a>
       }
     </nav>
-    <button mat-button (click)="logout()"><qp-icon name="logout" /> Sign out</button>
+    <button class="desktop-signout" mat-button (click)="logout()"><qp-icon name="logout" /> Sign out</button>
   </header>
   <main class="workspace">
     @if (error()) { <p role="alert">{{error()}}</p> }

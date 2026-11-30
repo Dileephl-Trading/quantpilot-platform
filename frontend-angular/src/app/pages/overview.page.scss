@@ -19,3 +19,9 @@ dl div { display:flex; justify-content:space-between; gap:8px; padding:10px 0; b
 dd { margin:0; font-variant-numeric:tabular-nums; }
 @media (max-width:900px) { .dashboard { grid-template-columns:1fr; } }
 @media (max-width:575px) { .metrics { grid-template-columns:1fr; } }
+
+@media(max-width:600px) {
+  .panel { padding:14px; }
+  .heading,.page-heading,.section-heading { flex-wrap:wrap; }
+}
+@media(max-width:575px) { .metrics { gap:8px; } .metric strong { font-size:1.1rem; } }

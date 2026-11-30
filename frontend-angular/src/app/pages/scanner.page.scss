@@ -25,3 +25,8 @@ form button { justify-self:start; }
 .feed-error { color:var(--market-down); }
 @media(max-width:930px) { .scanner-grid { grid-template-columns:1fr; } }
 @media(max-width:530px) { .heading,.monitor { flex-wrap:wrap; } .fields { grid-template-columns:1fr; } }
+
+@media(max-width:600px) {
+  .panel { padding:14px; }
+  .heading,.page-heading,.section-heading { flex-wrap:wrap; }
+}

@@ -7,12 +7,12 @@
       @if (state.error) { <p role="alert">{{state.error}}</p> }
       @else if (state.rows.length === 0) { <p class="muted">No records.</p> }
       @else {
-        <div class="table-wrap"><table class="data-table">
-          <thead><tr>@for (column of dataset.columns; track column.key) { <th scope="col" [class.number]="column.format === 'money'">{{column.label}}</th> }</tr></thead>
-          <tbody>
+        <div class="table-wrap"><table class="data-table record-table" role="table">
+          <thead role="rowgroup"><tr role="row">@for (column of dataset.columns; track column.key) { <th role="columnheader" scope="col" [class.number]="column.format === 'money'">{{column.label}}</th> }</tr></thead>
+          <tbody role="rowgroup">
             @for (row of state.rows; track $index) {
-              <tr>@for (column of dataset.columns; track column.key) {
-                <td [class.number]="column.format === 'money'" [class.gain]="column.key.toLowerCase().includes('pnl') && (numeric(row[column.key]) ?? 0) > 0"
+              <tr role="row">@for (column of dataset.columns; track column.key) {
+                <td role="cell" [attr.data-label]="column.label" [class.number]="column.format === 'money'" [class.gain]="column.key.toLowerCase().includes('pnl') && (numeric(row[column.key]) ?? 0) > 0"
                   [class.loss]="column.key.toLowerCase().includes('pnl') && (numeric(row[column.key]) ?? 0) < 0">
                   @switch (column.format) {
                     @case ('money') { {{(numeric(row[column.key]) | currency:'INR') ?? '—'}} }

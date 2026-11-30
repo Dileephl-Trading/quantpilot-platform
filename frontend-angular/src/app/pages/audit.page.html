@@ -11,15 +11,15 @@
   @if (data(); as page) {
     @if (page.items.length) {
       <div class="table-wrap">
-        <table class="data-table">
-          <thead><tr><th scope="col">Time (IST)</th><th scope="col">Event</th><th scope="col">Reference</th><th scope="col">Details</th></tr></thead>
-          <tbody>
+        <table class="data-table record-table" role="table">
+          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Time (IST)</th><th role="columnheader" scope="col">Event</th><th role="columnheader" scope="col">Reference</th><th role="columnheader" scope="col">Details</th></tr></thead>
+          <tbody role="rowgroup">
             @for (event of page.items; track $index) {
-              <tr>
-                <td class="time tabular-price">{{event.occurredAt | date:'dd MMM yyyy':'+0530'}}<small>{{event.occurredAt | date:'HH:mm:ss':'+0530'}}</small></td>
-                <td><span class="event">{{event.eventType.replaceAll('_', ' ')}}</span></td>
-                <td class="reference">{{event.aggregateId}}<small>{{event.aggregateType}}</small></td>
-                <td class="details">
+              <tr role="row">
+                <td role="cell" data-label="Time (IST)" class="time tabular-price">{{event.occurredAt | date:'dd MMM yyyy':'+0530'}}<small>{{event.occurredAt | date:'HH:mm:ss':'+0530'}}</small></td>
+                <td role="cell" data-label="Event"><span class="event">{{event.eventType.replaceAll('_', ' ')}}</span></td>
+                <td role="cell" data-label="Reference" class="reference">{{event.aggregateId}}<small>{{event.aggregateType}}</small></td>
+                <td role="cell" data-label="Details" class="details">
                   @if (event.details && event.details.length > 160) {
                     <details><summary>{{event.details.slice(0,160)}}…</summary><p>{{event.details}}</p></details>
                   } @else { {{event.details || '—'}} }

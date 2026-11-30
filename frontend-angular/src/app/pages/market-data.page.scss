@@ -35,3 +35,9 @@ tr.selected { background:var(--accent-subtle); }
 
 .filters { grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) auto; align-items:center; margin-top:0; }
 @media(max-width:600px) { .filters { grid-template-columns:1fr; } }
+
+@media(max-width:600px) {
+  .panel { padding:14px; }
+  .heading,.page-heading,.section-heading { flex-wrap:wrap; }
+}
+@media(max-width:600px) { .market-grid > .panel,.results { padding:14px; } .instruments { max-height:320px; } }

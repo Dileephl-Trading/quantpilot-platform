@@ -21,3 +21,8 @@ summary { cursor:pointer; }
 details p { margin:8px 0 0; white-space:pre-wrap; }
 .empty { padding:24px 14px; margin:0; background:var(--bg-canvas); border-radius:10px; }
 .notice { background:var(--market-down-subtle); padding:12px 16px; border-radius:10px; }
+
+@media(max-width:600px) {
+  .panel { padding:14px; }
+  .heading,.page-heading,.section-heading { flex-wrap:wrap; }
+}
