@@ -1,0 +1,57 @@
+<header class="intro"><h1>Trading profile</h1><p class="muted">Configure execution mode, position limits, and risk controls.</p></header>
+@if (error()) { <p class="notice" role="alert">{{error()}}</p> }
+@if (profile(); as draft) {
+  <form #profileForm="ngForm" (ngSubmit)="profileForm.valid && save(draft)" (input)="saved.set(false)">
+    <div class="profile-grid">
+      <section class="panel routing">
+        <h2><qp-icon name="settings" /> Execution settings</h2>
+        <div class="fields">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Trading mode</mat-label>
+            <mat-select name="mode" [(ngModel)]="draft.mode" (selectionChange)="saved.set(false)" required>
+              <mat-option value="PAPER">Paper</mat-option><mat-option value="DRY_RUN">Dry run</mat-option><mat-option value="LIVE">Live</mat-option>
+            </mat-select>
+          </mat-form-field>
+          @for (field of routing; track field.key) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>{{field.label}}</mat-label><input matInput [name]="field.key" [(ngModel)]="draft[field.key]" required>
+            </mat-form-field>
+          }
+        </div>
+      </section>
+      <section class="panel risk">
+        <h2><qp-icon name="wallet" /> Capital and risk</h2>
+        <div class="fields">
+          @for (field of capital; track field.key) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>{{field.label}} (₹)</mat-label><input matInput type="number" min="0.01" step="0.01" [name]="field.key" [(ngModel)]="draft[field.key]" required>
+            </mat-form-field>
+          }
+        </div>
+      </section>
+      <section class="panel">
+        <h2><qp-icon name="flag" /> Trading limits</h2>
+        <div class="fields">
+          @for (field of limits; track field.key) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>{{field.label}}</mat-label><input matInput type="number" [min]="field.min" step="1" [name]="field.key" [(ngModel)]="draft[field.key]" required>
+            </mat-form-field>
+          }
+        </div>
+      </section>
+      <section class="panel safety">
+        <h2><qp-icon name="shield" /> Safety</h2>
+        <mat-slide-toggle name="killSwitch" [(ngModel)]="draft.killSwitchEnabled" (change)="saved.set(false)">Kill switch</mat-slide-toggle>
+        <p class="muted">Blocks new trades when enabled.</p>
+      </section>
+    </div>
+    <footer class="panel save">
+      <span role="status">{{saved() ? 'Profile saved' : ''}}</span>
+      <button mat-flat-button [disabled]="busy() || profileForm.invalid">{{busy() ? 'Saving…' : 'Save profile'}}</button>
+    </footer>
+  </form>
+} @else if (busy()) {
+  <p role="status">Loading trading profile…</p>
+} @else {
+  <button mat-stroked-button (click)="load()">Retry</button>
+}

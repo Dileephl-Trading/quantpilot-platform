@@ -1,0 +1,14 @@
+:host { display:block; max-width:1080px; margin-inline:auto; }
+.intro { margin-bottom:24px; }
+.intro p,.safety p { margin:6px 0 0; }
+.profile-grid { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:16px; }
+.panel { padding:22px; }
+h2 { display:flex; align-items:center; gap:9px; font-size:1.04rem; margin-bottom:18px; }
+h2 qp-icon { color:var(--accent-primary); }
+.fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.fields mat-form-field { width:100%; min-width:0; }
+.save { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:16px; padding:14px 20px; }
+.save span { color:var(--accent-primary); font-size:.9rem; }
+.notice { padding:12px 16px; border-radius:10px; background:var(--market-down-subtle); }
+@media(max-width:760px) { .profile-grid { grid-template-columns:1fr; } }
+@media(max-width:420px) { .fields { grid-template-columns:1fr; } }

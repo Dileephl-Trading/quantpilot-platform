@@ -1,0 +1,36 @@
+<header class="page-heading">
+  <div><h1>Audit log</h1><p class="muted">Review recorded activity and changes in QuantPilot.</p></div>
+  <button mat-stroked-button (click)="load()" [disabled]="busy()">{{busy() ? 'Refreshing…' : 'Refresh'}}</button>
+</header>
+@if (error()) { <p class="notice" role="alert">{{error()}}</p> }
+<section class="panel">
+  <div class="table-heading">
+    <h2><qp-icon name="audit" /> Activity history</h2>
+    @if (data(); as page) { <span class="count">{{page.totalElements}} events</span> }
+  </div>
+  @if (data(); as page) {
+    @if (page.items.length) {
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th scope="col">Time (IST)</th><th scope="col">Event</th><th scope="col">Reference</th><th scope="col">Details</th></tr></thead>
+          <tbody>
+            @for (event of page.items; track $index) {
+              <tr>
+                <td class="time tabular-price">{{event.occurredAt | date:'dd MMM yyyy':'+0530'}}<small>{{event.occurredAt | date:'HH:mm:ss':'+0530'}}</small></td>
+                <td><span class="event">{{event.eventType.replaceAll('_', ' ')}}</span></td>
+                <td class="reference">{{event.aggregateId}}<small>{{event.aggregateType}}</small></td>
+                <td class="details">
+                  @if (event.details && event.details.length > 160) {
+                    <details><summary>{{event.details.slice(0,160)}}…</summary><p>{{event.details}}</p></details>
+                  } @else { {{event.details || '—'}} }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <mat-paginator aria-label="Audit log pages" [length]="page.totalElements" [pageIndex]="page.page"
+        [pageSize]="pageSize" [hidePageSize]="true" [disabled]="busy()" (page)="load($event.pageIndex)" />
+    } @else { <p class="empty muted">No audit events recorded.</p> }
+  } @else if (busy()) { <p class="empty muted" role="status">Loading audit events…</p> }
+</section>
