@@ -30,6 +30,9 @@ interface Config {
 })
 export class ScannerPage {
   private readonly api = inject(ApiService);
+  readonly kiteConnected = signal<boolean | null>(null);
+  readonly sectors = [['banking','Banking'], ['it','IT'], ['auto','Auto'], ['energy','Energy'], ['pharma','Pharma'], ['fmcg','FMCG']];
+  sector = '';
   readonly feed = signal<Feed | null>(null);
   readonly watchlist = signal<WatchSymbol[]>([]);
   readonly signals = signal<Page<Setup> | null>(null);
@@ -68,6 +71,7 @@ export class ScannerPage {
     const read = async <T>(path: string, update: (value: T) => void) => update(await this.api.request<T>('live-market/' + path));
     try {
       const results = await Promise.allSettled([
+        this.checkKite(),
         read<Feed>('status', value => this.feed.set(value)),
         read<WatchSymbol[]>('watchlist', value => this.watchlist.set(value)),
         read<Page<Setup>>('signals/page?page=' + signalPage + '&pageSize=' + this.pageSize, value => this.signals.set(value)),
@@ -92,6 +96,7 @@ export class ScannerPage {
 
   search() {
     return this.run('search', async () => {
+      await this.requireKite();
       this.token = null;
       this.instruments.set(await this.api.request<Instrument[]>('market-data/instruments?query=' + encodeURIComponent(this.searchText.trim())));
       if (!this.instruments().length) this.notice.set('No synced instruments match this search.');
@@ -101,11 +106,38 @@ export class ScannerPage {
   add() {
     if (this.token == null) return;
     return this.run('add', async () => {
-      await this.api.request('live-market/watchlist', 'POST', { instrumentToken: this.token });
+      await this.requireKite();
+      const added = await this.api.request<WatchSymbol>('live-market/watchlist', 'POST', { instrumentToken: this.token });
+      this.watchlist.update(rows => [...rows.filter(row => row.instrumentToken !== added.instrumentToken), added]);
       this.token = null;
-      this.watchlist.set(await this.api.request<WatchSymbol[]>('live-market/watchlist'));
       this.notice.set('Symbol added.');
     });
+  }
+
+  addSector() {
+    if (!this.sector) return;
+    return this.run('sector', async () => {
+      await this.requireKite();
+      const group = this.sector;
+      const rows = await this.api.request<WatchSymbol[]>('live-market/watchlist/groups/' + encodeURIComponent(group), 'POST');
+      this.watchlist.set(rows);
+      this.notice.set('Watchlist updated for ' + (this.sectors.find(option => option[0] === group)?.[1] ?? group) + '.');
+    });
+  }
+
+  private async checkKite() {
+    try {
+      const kite = await this.api.request<{ accessTokenConfigured: boolean }>('integrations/zerodha/status');
+      this.kiteConnected.set(kite.accessTokenConfigured);
+    } catch (error) {
+      this.kiteConnected.set(null);
+      throw error;
+    }
+  }
+
+  private async requireKite() {
+    await this.checkKite();
+    if (!this.kiteConnected()) throw new Error('Connect Kite first from Market data.');
   }
 
   remove(row: WatchSymbol) {

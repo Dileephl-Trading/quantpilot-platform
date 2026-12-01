@@ -29,7 +29,7 @@
   <section class="panel">
     <div class="section-heading">
       <h2>Instrument explorer</h2>
-      <button mat-stroked-button (click)="sync()" [disabled]="!!action()">{{action() === 'sync' ? 'Syncing…' : 'Sync instruments'}}</button>
+      <button #syncButton mat-stroked-button (click)="sync()" [disabled]="!!action()">{{action() === 'sync' ? 'Syncing…' : 'Sync instruments'}}</button>
     </div>
     <form class="filters" (ngSubmit)="search()">
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -43,8 +43,13 @@
           @for (sector of sectors; track sector) { <mat-option [value]="sector">{{sector}}</mat-option> }
         </mat-select>
       </mat-form-field>
-      <button mat-stroked-button [disabled]="!!action()">{{action() === 'search' ? 'Searching…' : 'Search'}}</button>
+      <button mat-stroked-button [matTooltip]="status()?.accessTokenConfigured ? '' : 'Sync instruments first'" [disabled]="!!action() || (!!status()?.accessTokenConfigured && !query().trim() && !sector())">{{action() === 'search' ? 'Searching…' : 'Search'}}</button>
     </form>
+    @if (searchHint()) {
+      <p class="muted" role="status">Sync instruments first. Connect Kite, then select <button type="button" mat-button (click)="syncButton.focus()">Sync instruments</button>.</p>
+    }
+    @if (!searched() && !action() && !searchHint()) { <p class="muted">Search by symbol, company, or sector to see matching instruments.</p> }
+    @if (searched() || action() === 'search') {
     <div class="table-wrap instruments desktop-instruments"><table class="data-table">
       <thead><tr><th scope="col">Symbol</th><th scope="col">Company</th><th scope="col">Exchange</th><th scope="col">Sector</th></tr></thead>
       <tbody>
@@ -78,6 +83,7 @@
         </div>
       </nav>
     }
+    }
   </section>
 
   <section class="panel history">
@@ -105,9 +111,6 @@
         {{action() === 'candles' ? 'Fetching…' : 'Fetch candles'}}
       </button>
     </form>
-    @if (selected()) {
-      <button class="watchlist-action" mat-stroked-button [disabled]="!!action()" (click)="addToWatchlist()">{{action() === 'watchlist' ? 'Adding…' : 'Add to Scanner watchlist'}}</button>
-    }
     @if (!status()?.accessTokenConfigured) { <p class="hint muted">Connect Kite to fetch candles.</p> }
     @else if (!selected()) { <p class="hint muted">Select a symbol to fetch candles.</p> }
   </section>

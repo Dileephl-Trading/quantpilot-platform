@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSelectModule } from '@angular/material/select';
 import { ApiService } from '../core/api.service';
 import { IconComponent } from '../components/icon.component';
@@ -14,7 +15,7 @@ interface KiteStatus { accessTokenConfigured: boolean; executionState: string; }
 interface HistoricalCandle { timestamp: string; open: number; high: number; low: number; close: number; volume: number; }
 
 @Component({
-  imports: [RouterLink, FormsModule, DatePipe, DecimalPipe, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, IconComponent],
+  imports: [RouterLink, FormsModule, DatePipe, DecimalPipe, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatTooltipModule, IconComponent],
   templateUrl: './market-data.page.html',
   styleUrl: './market-data.page.scss'
 })
@@ -27,6 +28,8 @@ export class MarketDataPage {
   readonly pageCount = computed(() => Math.ceil(this.instruments().length / this.pageSize));
   readonly visibleInstruments = computed(() => this.instruments().slice(this.page() * this.pageSize, (this.page() + 1) * this.pageSize));
   readonly notice = signal('');
+  readonly searched = signal(false);
+  readonly searchHint = signal(false);
   readonly evaluation = signal<{ type: string; reasons?: string | string[] } | null>(null);
   readonly selected = signal<Instrument | null>(null);
   readonly candles = signal<HistoricalCandle[] | null>(null);
@@ -51,13 +54,26 @@ export class MarketDataPage {
     void this.refresh();
   }
 
-  search() { return this.run('search', () => this.loadInstruments()); }
+  search() {
+    if (!this.status()?.accessTokenConfigured) {
+      this.searchHint.set(true);
+      return;
+    }
+    if (!this.query().trim() && !this.sector()) return;
+    this.searchHint.set(false);
+    return this.run('search', async () => {
+      await this.loadInstruments();
+      this.searched.set(true);
+    });
+  }
 
   refresh() { return this.run('refresh', () => this.load()); }
   sync() {
     return this.run('sync', async () => {
+      if (!this.status()?.accessTokenConfigured) throw new Error('Connect Kite before syncing instruments.');
       await this.api.request('market-data/instruments/sync', 'POST');
-      await this.load();
+      this.searchHint.set(false);
+      this.notice.set('Instruments synced. Search by symbol, company, or sector.');
     });
   }
 
@@ -90,15 +106,6 @@ export class MarketDataPage {
     });
   }
 
-  addToWatchlist() {
-    const instrument = this.selected();
-    if (!instrument) return;
-    return this.run('watchlist', async () => {
-      await this.api.request('live-market/watchlist', 'POST', { instrumentToken: instrument.instrumentToken });
-      this.notice.set(instrument.tradingsymbol + ' added to the Scanner watchlist.');
-    });
-  }
-
   evaluate() {
     const instrument = this.selected();
     const candles = this.candles();
@@ -109,12 +116,7 @@ export class MarketDataPage {
   }
 
   private async load() {
-    const results = await Promise.allSettled([
-      this.api.request<KiteStatus>('integrations/zerodha/status').then(value => this.status.set(value)),
-      this.loadInstruments()
-    ]);
-    const errors = results.flatMap(result => result.status === 'rejected' ? [String(result.reason?.message ?? result.reason)] : []);
-    if (errors.length) throw new Error(errors.join(' '));
+    this.status.set(await this.api.request<KiteStatus>('integrations/zerodha/status'));
   }
 
   private async loadInstruments() {

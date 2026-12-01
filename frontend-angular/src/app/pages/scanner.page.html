@@ -21,18 +21,30 @@
   <div class="stack">
     <section class="panel">
       <h2><qp-icon name="orders" /> Watchlist</h2>
+      @if (kiteConnected() === false) {
+        <p class="watchlist-hint" role="status">Connect Kite first to search or add symbols. <a mat-button routerLink="/market-data">Connect in Market data</a></p>
+      }
       <form class="search" (ngSubmit)="search()">
         <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Find an NSE instrument</mat-label><input matInput name="search" [(ngModel)]="searchText" placeholder="SBIN or company name"></mat-form-field>
-        <button mat-stroked-button [disabled]="!!busy() || refreshing() || !searchText.trim()">Search</button>
+        <button mat-stroked-button [disabled]="!!busy() || refreshing() || kiteConnected() === false || !searchText.trim()">Search</button>
       </form>
       @if (instruments().length) {
         <div class="search">
           <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Instrument</mat-label><mat-select [(value)]="token">
             @for (instrument of instruments(); track instrument.instrumentToken) { <mat-option [value]="instrument.instrumentToken">{{instrument.tradingsymbol}} · {{instrument.name || 'NSE'}}</mat-option> }
           </mat-select></mat-form-field>
-          <button mat-stroked-button (click)="add()" [disabled]="token == null || !!busy() || refreshing()">Add</button>
+          <button mat-stroked-button (click)="add()" [disabled]="token == null || !!busy() || refreshing() || kiteConnected() === false">Add</button>
         </div>
       }
+      <form class="search" (ngSubmit)="addSector()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Sector</mat-label>
+          <mat-select name="watchlistSector" [(ngModel)]="sector">
+            @for (option of sectors; track option[0]) { <mat-option [value]="option[0]">{{option[1]}}</mat-option> }
+          </mat-select>
+        </mat-form-field>
+        <button mat-stroked-button [disabled]="!sector || !!busy() || refreshing() || kiteConnected() === false">{{busy() === 'sector' ? 'Adding…' : 'Add sector'}}</button>
+      </form>
       <div class="table-wrap"><table class="data-table">
         <thead><tr><th scope="col">Symbol</th><th scope="col" class="number">Last tick</th><th scope="col">Action</th></tr></thead>
         <tbody>@for (row of watchlist(); track row.instrumentToken) {
