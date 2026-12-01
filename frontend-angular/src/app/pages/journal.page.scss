@@ -4,10 +4,20 @@
 .heading p { margin:5px 0 0; }
 .buttons,.row-actions { flex-wrap:wrap; }
 .metrics,.journal-grid,.fields { display:grid; gap:var(--qp-layout-gap); }
-.metrics { grid-template-columns:repeat(4,minmax(0,1fr)); margin:22px 0 16px; }
-.metric { border-top:3px solid var(--border-strong); }
+.metrics { grid-template-columns:repeat(4,minmax(0,1fr)); margin:var(--qp-layout-gap) 0; }
+.journal-heading { background:var(--bg-panel); border:1px solid var(--border-hairline); border-radius:var(--qp-panel-radius); padding:var(--qp-panel-padding); }
+.journal-title,.metric,.history-heading { display:flex; align-items:center; gap:10px; min-width:0; }
+.journal-icon,.metric-icon { display:grid; place-items:center; flex:none; border-radius:9px; background:var(--accent-subtle); color:var(--accent-primary); }
+.journal-icon { width:40px; height:40px; font-size:1.25rem; }
+.metric-icon { width:34px; height:34px; }
+.metric > div { min-width:0; overflow-wrap:anywhere; }
+.history-heading { justify-content:space-between; margin-bottom:10px; }
+.history-heading h2 { margin:0; }
+.entry-heading { margin-bottom:12px; border-bottom:1px solid var(--border-hairline); }
+.gain { color:var(--market-up); }
+.badge.intent { background:var(--status-warning-subtle); color:var(--status-warning); }
 .metric span,small { color:var(--text-secondary); }
-.metric strong { display:block; margin-top:4px; font-size:clamp(1.1rem,2vw,1.45rem); font-variant-numeric:tabular-nums; }
+.metric strong { display:block; margin-top:1px; font-size:clamp(1.1rem,2vw,1.45rem); font-variant-numeric:tabular-nums; }
 .journal-grid { grid-template-columns:minmax(0,1.8fr) minmax(320px,1fr); align-items:start; }
 h2 { margin:0 0 10px; font-size:1.1rem; }
 h2 qp-icon { color:var(--accent-primary); }
@@ -39,5 +49,8 @@ mat-form-field { width:100%; min-width:0; }
 
 @media(max-width:600px) {
   .panel { padding:var(--qp-panel-padding); }
-  .heading,.page-heading,.section-heading { flex-wrap:wrap; }
+  .heading { flex-wrap:wrap; }
+  .journal-icon { width:34px; height:34px; }
+  .metric-icon { display:none; }
+  .data-table.record-table tbody tr td[data-label] { padding-block:5px; }
 }

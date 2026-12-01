@@ -15,6 +15,9 @@
             "styles": [
               "src/styles.scss"
             ],
+            "assets": [
+              { "glob": "favicon.svg", "input": "src", "output": "/" }
+            ],
             "outputPath": "dist/quantpilot",
             "optimization": {
               "styles": {

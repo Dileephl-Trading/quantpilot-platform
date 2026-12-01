@@ -1,5 +1,8 @@
-<header class="heading">
-  <div><h1>Paper journal</h1><p class="muted">Record and review today’s simulated trades.</p></div>
+<header class="heading journal-heading">
+  <div class="journal-title">
+    <span class="journal-icon" aria-hidden="true"><qp-icon name="book" /></span>
+    <div><h1>Paper Journal</h1><p class="muted">Record and review today’s simulated trades.</p></div>
+  </div>
   <div class="buttons">
     <button mat-stroked-button (click)="refresh()" [disabled]="busy()">{{busy() ? 'Working…' : 'Refresh'}}</button>
     <a mat-stroked-button href="/api/v1/paper-trades/export">Export CSV</a>
@@ -9,15 +12,18 @@
 @if (notice()) { <p class="feedback" role="status">{{notice()}}</p> }
 
 <section class="metrics" aria-label="Session summary">
-  <div class="panel metric"><span>Intents today</span><strong>{{summary()?.initiatedTrades ?? '—'}}</strong></div>
-  <div class="panel metric"><span>Open positions</span><strong>{{summary()?.openPositions ?? '—'}}</strong></div>
-  <div class="panel metric"><span>Realised P&amp;L</span><strong [class.loss]="(summary()?.realisedPnl ?? 0) < 0">{{(summary()?.realisedPnl | currency:'INR') ?? '—'}}</strong></div>
-  <div class="panel metric"><span>Risk remaining</span><strong>{{(summary()?.remainingDailyRiskCapacity | currency:'INR') ?? '—'}}</strong></div>
+  <div class="panel metric"><span class="metric-icon" aria-hidden="true"><qp-icon name="orders" /></span><div><span class="muted">Intents today</span><strong>{{summary()?.initiatedTrades ?? '—'}}</strong></div></div>
+  <div class="panel metric"><span class="metric-icon" aria-hidden="true"><qp-icon name="flag" /></span><div><span class="muted">Open positions</span><strong>{{summary()?.openPositions ?? '—'}}</strong></div></div>
+  <div class="panel metric"><span class="metric-icon" aria-hidden="true"><qp-icon name="trend" /></span><div><span class="muted">Realised P&amp;L</span><strong [class.loss]="(summary()?.realisedPnl ?? 0) < 0" [class.gain]="(summary()?.realisedPnl ?? 0) > 0">{{(summary()?.realisedPnl | currency:'INR') ?? '—'}}</strong></div></div>
+  <div class="panel metric"><span class="metric-icon" aria-hidden="true"><qp-icon name="shield" /></span><div><span class="muted">Risk remaining</span><strong>{{(summary()?.remainingDailyRiskCapacity | currency:'INR') ?? '—'}}</strong></div></div>
 </section>
 
 <div class="journal-grid">
   <section class="panel history">
-    <h2><qp-icon name="book" /> Trade history</h2>
+    <div class="history-heading">
+      <h2><qp-icon name="orders" /> Trade history</h2>
+      @if (loaded()) { <span class="muted">{{trades().length}} today</span> }
+    </div>
     @if (trades().length) {
       <div class="table-wrap">
         <table class="data-table record-table" role="table">
@@ -26,9 +32,9 @@
           @for (trade of trades(); track trade.id) {
             <tr role="row">
               <td role="cell" data-label="Trade"><strong>{{trade.symbol}}</strong><small>{{trade.side}} · {{trade.filledQuantity ?? trade.intendedQuantity}} shares</small></td>
-              <td role="cell" data-label="Status"><span class="badge" [class.open]="trade.status === 'OPEN'">{{trade.status}}</span></td>
+              <td role="cell" data-label="Status"><span class="badge" [class.open]="trade.status === 'OPEN'" [class.intent]="trade.status === 'INTENDED'">{{trade.status}}</span></td>
               <td role="cell" data-label="Entry / exit" class="number">{{(trade.actualEntryPrice ?? trade.intendedEntryPrice) | currency:'INR'}}<small>{{(trade.actualExitPrice | currency:'INR') ?? '—'}}</small></td>
-              <td role="cell" data-label="Net P&L" class="number" [class.loss]="(trade.netPnl ?? 0) < 0">{{(trade.netPnl | currency:'INR') ?? '—'}}</td>
+              <td role="cell" data-label="Net P&L" class="number" [class.loss]="(trade.netPnl ?? 0) < 0" [class.gain]="(trade.netPnl ?? 0) > 0">{{(trade.netPnl | currency:'INR') ?? '—'}}</td>
               <td role="cell" data-label="Actions"><div class="row-actions">
                 @if (trade.status === 'INTENDED') {
                   <button mat-button (click)="select(trade, 'fill')" [disabled]="busy()">Fill</button>
@@ -86,7 +92,7 @@
   </section>
 
   <section class="panel entry">
-    <h2><qp-icon name="flag" /> New trade intent</h2>
+    <div class="entry-heading"><h2><qp-icon name="flag" /> New trade intent</h2></div>
     <form #plan="ngForm" (ngSubmit)="plan.valid && create()">
       <div class="fields">
         <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Symbol</mat-label><input matInput name="symbol" [(ngModel)]="intent.symbol" required></mat-form-field>
@@ -97,7 +103,7 @@
         <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Quantity</mat-label><input matInput type="number" name="intendedQuantity" min="1" step="1" [(ngModel)]="intent.intendedQuantity" required></mat-form-field>
         <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Strategy</mat-label><input matInput name="strategy" [(ngModel)]="intent.strategy"></mat-form-field>
       </div>
-      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Notes</mat-label><textarea matInput name="notes" rows="3" [(ngModel)]="intent.notes"></textarea></mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Notes</mat-label><textarea matInput name="notes" rows="2" [(ngModel)]="intent.notes"></textarea></mat-form-field>
       <button mat-flat-button [disabled]="busy() || plan.invalid || !intent.symbol.trim()">Record intent</button>
     </form>
   </section>
