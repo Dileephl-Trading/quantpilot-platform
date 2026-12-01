@@ -1,21 +1,86 @@
-<section class="panel">
-  <h2><qp-icon name="settings" /> Scanner settings</h2>
-  @if (config(); as draft) {
-    <form #form="ngForm" (ngSubmit)="form.valid && save(draft)">
-      <mat-slide-toggle name="enabled" [(ngModel)]="draft.enabled">Scanner enabled</mat-slide-toggle>
-      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Candle interval</mat-label><mat-select name="interval" [(ngModel)]="draft.candleInterval" required>
-        @for (option of intervals; track option[0]) { <mat-option [value]="option[0]">{{option[1]}}</mat-option> }
-      </mat-select></mat-form-field>
-      <div class="fields">@for (setting of settings; track setting.key) {
-        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>{{setting.label}}</mat-label><input matInput type="number" [step]="setting.step" [min]="setting.step" [name]="setting.key" [(ngModel)]="draft[setting.key]" required></mat-form-field>
-      }</div>
-      <div class="actions">
-        <button mat-flat-button [disabled]="form.invalid || busy()">{{busy() ? 'Saving…' : 'Save scanner settings'}}</button>
-        @if (saved()) { <span role="status">Scanner settings saved.</span> }
+<header class="page-heading">
+  <h1>Scanner settings</h1>
+  <p class="muted">Configure how completed candles are evaluated for trade setups.</p>
+</header>
+
+@if (config(); as draft) {
+  <form #form="ngForm" (ngSubmit)="form.valid && save(draft)">
+    <section class="panel status-panel" aria-labelledby="scanner-strategy">
+      <div class="section-title">
+        <span class="section-icon" aria-hidden="true"><qp-icon name="scan" /></span>
+        <div>
+          <h2 id="scanner-strategy">Strategy evaluation</h2>
+          <p class="muted">Control whether the scanner evaluates candles for new setups.</p>
+        </div>
       </div>
-      @if (saveError()) { <p role="alert">{{saveError()}} <button type="button" mat-button (click)="saveError.set('')">Dismiss</button></p> }
-    </form>
-  } @else if (configError()) {
-    <p role="alert">{{configError()}}</p><button mat-stroked-button (click)="loadConfig()">Retry</button>
-  } @else { <p class="muted" role="status">Loading scanner settings…</p> }
-</section>
+      <mat-slide-toggle name="enabled" [(ngModel)]="draft.enabled" (change)="saved.set(false)">
+        Scanner enabled
+      </mat-slide-toggle>
+    </section>
+
+    <div class="settings-grid" (input)="saved.set(false)">
+      <section class="panel" aria-labelledby="scanner-candles">
+        <div class="section-title">
+          <span class="section-icon" aria-hidden="true"><qp-icon name="clock" /></span>
+          <h2 id="scanner-candles">Candle window</h2>
+        </div>
+        <div class="fields candle-fields">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Candle interval</mat-label>
+            <mat-select name="interval" [(ngModel)]="draft.candleInterval" (selectionChange)="saved.set(false)" required>
+              @for (option of intervals; track option[0]) { <mat-option [value]="option[0]">{{option[1]}}</mat-option> }
+            </mat-select>
+            <mat-hint>Time covered by each candle.</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Opening range candles</mat-label>
+            <input matInput type="number" min="1" step="1" name="openingRangeCandles" [(ngModel)]="draft.openingRangeCandles" required>
+            <mat-hint>Early candles used to set the opening high and low.</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Minimum candles</mat-label>
+            <input matInput type="number" min="1" step="1" name="minimumCandles" [(ngModel)]="draft.minimumCandles" required>
+            <mat-hint>Candles required before the scanner evaluates a setup.</mat-hint>
+          </mat-form-field>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="scanner-volume">
+        <div class="section-title">
+          <span class="section-icon" aria-hidden="true"><qp-icon name="chart" /></span>
+          <h2 id="scanner-volume">Volume confirmation</h2>
+        </div>
+        <div class="fields">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Volume lookback</mat-label>
+            <input matInput type="number" min="1" step="1" name="volumeLookback" [(ngModel)]="draft.volumeLookback" required>
+            <mat-hint>Previous candles used to calculate average volume.</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Volume multiplier</mat-label>
+            <input matInput type="number" min="0.01" step="0.01" name="volumeMultiplier" [(ngModel)]="draft.volumeMultiplier" required>
+            <mat-hint>Required volume as a multiple of that average.</mat-hint>
+          </mat-form-field>
+        </div>
+      </section>
+    </div>
+
+    <footer class="panel actions">
+      @if (saveError()) {
+        <p role="alert">{{saveError()}} <button type="button" mat-button (click)="saveError.set('')">Dismiss</button></p>
+      } @else if (saved()) {
+        <span role="status">Scanner settings saved.</span>
+      }
+      <button type="submit" mat-flat-button [disabled]="form.invalid || busy()">
+        {{busy() ? 'Saving…' : 'Save scanner settings'}}
+      </button>
+    </footer>
+  </form>
+} @else {
+  <section class="panel">
+    @if (configError()) {
+      <p role="alert">{{configError()}}</p>
+      <button mat-stroked-button (click)="loadConfig()">Retry</button>
+    } @else { <p class="muted" role="status">Loading scanner settings…</p> }
+  </section>
+}

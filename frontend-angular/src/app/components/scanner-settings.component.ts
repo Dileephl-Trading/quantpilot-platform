@@ -30,12 +30,6 @@ export class ScannerSettingsComponent {
   readonly intervals = [['MINUTE','1 minute'],['THREE_MINUTE','3 minutes'],['FIVE_MINUTE','5 minutes'],
     ['TEN_MINUTE','10 minutes'],['FIFTEEN_MINUTE','15 minutes'],['THIRTY_MINUTE','30 minutes'],
     ['SIXTY_MINUTE','1 hour'],['DAY','Daily']];
-  readonly settings = [
-    { key: 'openingRangeCandles', label: 'Opening range candles', step: 1 },
-    { key: 'volumeLookback', label: 'Volume lookback', step: 1 },
-    { key: 'volumeMultiplier', label: 'Volume multiplier', step: 0.01 },
-    { key: 'minimumCandles', label: 'Minimum candles', step: 1 }
-  ] as const;
 
   constructor() { void this.loadConfig(); }
 
