@@ -94,3 +94,19 @@ form button { justify-self:start; }
 @media(max-height:720px) {
   .heading p { display:none; }
 }
+
+.watchlist-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; flex:none; }
+.watchlist-tools { flex:none; }
+.watchlist-heading .watchlist-tools-toggle { display:none; }
+@media(max-width:930px) {
+  .watchlist-heading { margin-bottom:6px; }
+  .watchlist-heading h2 { margin:0; }
+  .watchlist-heading .watchlist-tools-toggle { display:inline-flex; }
+  .watchlist-tools { display:none; }
+  .watchlist-tools.tools-open { display:block; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+  .watchlist-panel:has(.tools-open) > .page-content,
+  .watchlist-panel:has(.tools-open) > .list-paginator { display:none; }
+  .watchlist-panel .list-paginator { margin-top:2px; }
+  .watchlist-panel .page-content { scrollbar-gutter:auto; }
+  .watchlist-table th { z-index:3; }
+}

@@ -82,6 +82,7 @@ export class ScannerPage {
   readonly activePanel = signal<(typeof this.monitorPanels)[number]['id']>('watchlist');
   readonly pageSize = 10;
   readonly watchlistPage = signal(0);
+  readonly watchlistToolsOpen = signal(false);
   readonly watchlistPageIndex = computed(() => Math.min(this.watchlistPage(),
     Math.max(0, Math.ceil(this.watchlist().length / this.pageSize) - 1)));
   readonly watchlistRows = computed(() => {
