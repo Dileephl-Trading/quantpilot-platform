@@ -19,6 +19,12 @@
   </button>
 </section>
 
+<section class="panel scanner-link">
+  <div><h2><qp-icon name="scan" /> Live monitoring</h2><p class="muted">Manage the live feed, watchlist, and scanner rules in Scanner.</p></div>
+  <div class="link-actions"><a mat-stroked-button routerLink="/signals">Signal history</a><a mat-flat-button routerLink="/scanner">Open Scanner</a></div>
+</section>
+@if (notice()) { <p class="scanner-notice" role="status">{{notice()}}</p> }
+
 <div class="market-grid">
   <section class="panel">
     <div class="section-heading">
@@ -39,10 +45,10 @@
       </mat-form-field>
       <button mat-stroked-button [disabled]="!!action()">{{action() === 'search' ? 'Searching…' : 'Search'}}</button>
     </form>
-    <div class="table-wrap instruments"><table class="data-table">
+    <div class="table-wrap instruments desktop-instruments"><table class="data-table">
       <thead><tr><th scope="col">Symbol</th><th scope="col">Company</th><th scope="col">Exchange</th><th scope="col">Sector</th></tr></thead>
       <tbody>
-        @for (row of instruments(); track row.instrumentToken) {
+        @for (row of visibleInstruments(); track row.instrumentToken) {
           <tr [class.selected]="selected()?.instrumentToken === row.instrumentToken">
             <td><button mat-button type="button" class="symbol" [disabled]="action() === 'candles'"
                   [attr.aria-pressed]="selected()?.instrumentToken === row.instrumentToken" (click)="select(row)">{{row.tradingsymbol}}</button></td>
@@ -51,6 +57,27 @@
         } @empty { <tr><td colspan="4" class="muted">{{action() === 'refresh' || action() === 'search' ? 'Loading instruments…' : query().trim() || sector() ? 'No instruments match these filters.' : 'Sync instruments to populate the explorer.'}}</td></tr> }
       </tbody>
     </table></div>
+    <div class="mobile-instruments">
+      @for (row of visibleInstruments(); track row.instrumentToken) {
+        <button type="button" class="instrument-row" [class.selected]="selected()?.instrumentToken === row.instrumentToken"
+          [attr.aria-pressed]="selected()?.instrumentToken === row.instrumentToken" [disabled]="!!action()" (click)="select(row)">
+          <span class="instrument-title"><strong>{{row.tradingsymbol}}</strong>
+            @if (selected()?.instrumentToken === row.instrumentToken) { <qp-icon name="check" /> }
+          </span>
+          <span>{{row.name || 'Name unavailable'}}</span>
+          <span class="instrument-meta"><span class="badge neutral">Exchange · {{row.exchange}}</span><span class="badge neutral">Sector · {{row.sector || '—'}}</span></span>
+        </button>
+      } @empty { <p class="muted">{{action() ? 'Loading instruments…' : 'No instruments found.'}}</p> }
+    </div>
+    @if (instruments().length) {
+      <nav class="instrument-pagination" aria-label="Instrument pages">
+        <span class="muted" aria-live="polite">Page {{page() + 1}} of {{pageCount()}} · {{instruments().length}} results</span>
+        <div class="link-actions">
+          <button mat-stroked-button [disabled]="page() === 0 || !!action()" (click)="page.set(page() - 1)">Previous</button>
+          <button mat-stroked-button [disabled]="page() + 1 >= pageCount() || !!action()" (click)="page.set(page() + 1)">Next</button>
+        </div>
+      </nav>
+    }
   </section>
 
   <section class="panel history">
@@ -78,6 +105,9 @@
         {{action() === 'candles' ? 'Fetching…' : 'Fetch candles'}}
       </button>
     </form>
+    @if (selected()) {
+      <button class="watchlist-action" mat-stroked-button [disabled]="!!action()" (click)="addToWatchlist()">{{action() === 'watchlist' ? 'Adding…' : 'Add to Scanner watchlist'}}</button>
+    }
     @if (!status()?.accessTokenConfigured) { <p class="hint muted">Connect Kite to fetch candles.</p> }
     @else if (!selected()) { <p class="hint muted">Select a symbol to fetch candles.</p> }
   </section>
@@ -85,7 +115,10 @@
 
 @if (candles(); as rows) {
   <section class="panel results">
-    <h2>{{selected()?.tradingsymbol}} candle history</h2>
+    <div class="section-heading"><h2>{{selected()?.tradingsymbol}} candle history</h2>
+      <button mat-stroked-button [disabled]="!rows.length || !!action()" (click)="evaluate()">{{action() === 'evaluate' ? 'Evaluating…' : 'Evaluate signal'}}</button>
+    </div>
+    @if (evaluation(); as signal) { <p class="scanner-notice" role="status">{{signal.type.replaceAll('_', ' ')}} · {{rows.length}} candles</p> }
     @if (rows.length) {
       <div class="table-wrap instruments"><table class="data-table">
         <thead><tr><th scope="col">Time (IST)</th><th scope="col" class="number">Open</th><th scope="col" class="number">High</th><th scope="col" class="number">Low</th><th scope="col" class="number">Close</th><th scope="col" class="number">Volume</th></tr></thead>

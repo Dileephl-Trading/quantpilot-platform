@@ -41,3 +41,22 @@ tr.selected { background:var(--accent-subtle); }
   .heading,.page-heading,.section-heading { flex-wrap:wrap; }
 }
 @media(max-width:600px) { .market-grid > .panel,.results { padding:14px; } .instruments { max-height:320px; } }
+
+.scanner-link,.instrument-pagination,.link-actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.scanner-link,.instrument-pagination { justify-content:space-between; }
+.scanner-link { margin-bottom:20px; }
+.scanner-link p { margin:5px 0 0; }
+.scanner-link qp-icon { color:var(--accent-primary); }
+.scanner-notice { padding:12px 16px; border-radius:10px; color:var(--accent-primary); background:var(--accent-subtle); }
+.watchlist-action,.instrument-pagination { margin-top:14px; }
+.mobile-instruments { display:none; }
+@media(max-width:600px) {
+  .desktop-instruments { display:none; }
+  .mobile-instruments { display:grid; gap:8px; }
+  .instrument-row { display:grid; gap:4px; text-align:left; padding:12px; min-width:0; width:100%; font:inherit; color:var(--text-primary);
+    background:var(--bg-panel); border:1px solid var(--border-hairline); border-radius:10px; overflow-wrap:anywhere; cursor:pointer; }
+  .instrument-row.selected { background:var(--accent-subtle); border-color:var(--border-strong); }
+  .instrument-title { display:flex; justify-content:space-between; gap:8px; color:var(--accent-primary); }
+  .instrument-meta { display:flex; gap:6px; flex-wrap:wrap; margin-top:3px; }
+  .instrument-pagination .link-actions { justify-content:space-between; width:100%; }
+}
