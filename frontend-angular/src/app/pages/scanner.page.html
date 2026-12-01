@@ -14,7 +14,7 @@
     <ol class="startup-steps" aria-label="Automatic market monitor startup">
       @for (step of startupSteps(); track step.id) {
         <li [class.done]="step.done" [class.blocked]="startup()?.blockedStep === step.id">
-          <span class="startup-dot" aria-hidden="true">{{step.done ? '✓' : startup()?.blockedStep === step.id ? '!' : ''}}</span>
+          <span class="startup-dot" aria-hidden="true">{{!step.done && startup()?.blockedStep === step.id ? '!' : ''}}</span>
           <span>{{step.label}}<span class="startup-sr"> · {{step.done ? 'Complete' : startup()?.blockedStep === step.id ? 'Blocked' : 'Pending'}}</span></span>
         </li>
       }
