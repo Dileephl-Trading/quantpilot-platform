@@ -1,0 +1,21 @@
+<section class="panel">
+  <h2><qp-icon name="settings" /> Scanner settings</h2>
+  @if (config(); as draft) {
+    <form #form="ngForm" (ngSubmit)="form.valid && save(draft)">
+      <mat-slide-toggle name="enabled" [(ngModel)]="draft.enabled">Scanner enabled</mat-slide-toggle>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Candle interval</mat-label><mat-select name="interval" [(ngModel)]="draft.candleInterval" required>
+        @for (option of intervals; track option[0]) { <mat-option [value]="option[0]">{{option[1]}}</mat-option> }
+      </mat-select></mat-form-field>
+      <div class="fields">@for (setting of settings; track setting.key) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>{{setting.label}}</mat-label><input matInput type="number" [step]="setting.step" [min]="setting.step" [name]="setting.key" [(ngModel)]="draft[setting.key]" required></mat-form-field>
+      }</div>
+      <div class="actions">
+        <button mat-flat-button [disabled]="form.invalid || busy()">{{busy() ? 'Saving…' : 'Save scanner settings'}}</button>
+        @if (saved()) { <span role="status">Scanner settings saved.</span> }
+      </div>
+      @if (saveError()) { <p role="alert">{{saveError()}} <button type="button" mat-button (click)="saveError.set('')">Dismiss</button></p> }
+    </form>
+  } @else if (configError()) {
+    <p role="alert">{{configError()}}</p><button mat-stroked-button (click)="loadConfig()">Retry</button>
+  } @else { <p class="muted" role="status">Loading scanner settings…</p> }
+</section>

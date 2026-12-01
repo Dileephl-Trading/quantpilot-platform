@@ -1,4 +1,4 @@
-<header class="intro"><h1>Trading profile</h1><p class="muted">Configure execution mode, position limits, and risk controls.</p></header>
+<header class="intro"><h1>Trading profile</h1><p class="muted">Configure execution mode, position limits, risk controls, and the scanner strategy.</p></header>
 @if (error()) { <p class="notice" role="alert">{{error()}} <button type="button" mat-button (click)="error.set('')">Dismiss</button></p> }
 @if (profile(); as draft) {
   <form #profileForm="ngForm" (ngSubmit)="profileForm.valid && save(draft)" (input)="saved.set(false)">
@@ -55,3 +55,5 @@
 } @else {
   <button mat-stroked-button (click)="load()">Retry</button>
 }
+
+<qp-scanner-settings />

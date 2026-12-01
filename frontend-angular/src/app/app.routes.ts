@@ -8,7 +8,7 @@ export const navigation = [
   },
   {
     "path": "/scanner",
-    "label": "Scanner",
+    "label": "Live Monitor",
     "icon": "scan"
   },
   {

@@ -1,4 +1,4 @@
-<header class="heading"><div><h1>Scanner</h1><p class="muted">Monitor your watchlist and review completed candle evaluations.</p></div>
+<header class="heading"><div><h1>Live Monitor</h1><p class="muted">Monitor your watchlist and review completed candle evaluations.</p></div>
   <a mat-stroked-button routerLink="/signals">Signal history</a></header>
 @if (error() || refreshError()) { <p class="feedback error" role="alert">{{error() || refreshError()}} @if (error()) { <button type="button" mat-button (click)="error.set('')">Dismiss</button> }</p> }
 @if (notice()) { <p class="feedback" role="status">{{notice()}}</p> }
@@ -54,27 +54,10 @@
       </table></div>
     </section>
 
-    <section class="panel">
-      <h2><qp-icon name="settings" /> Scanner settings</h2>
-      @if (config(); as draft) {
-        <form #form="ngForm" (ngSubmit)="form.valid && save(draft)">
-          <mat-slide-toggle name="enabled" [(ngModel)]="draft.enabled">Scanner enabled</mat-slide-toggle>
-          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Candle interval</mat-label><mat-select name="interval" [(ngModel)]="draft.candleInterval" required>
-            @for (option of intervals; track option[0]) { <mat-option [value]="option[0]">{{option[1]}}</mat-option> }
-          </mat-select></mat-form-field>
-          <div class="fields">@for (setting of settings; track setting.key) {
-            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>{{setting.label}}</mat-label><input matInput type="number" [step]="setting.step" [min]="setting.step" [name]="setting.key" [(ngModel)]="draft[setting.key]" required></mat-form-field>
-          }</div>
-          <button mat-flat-button [disabled]="form.invalid || !!busy() || refreshing()">{{busy() === 'settings' ? 'Saving…' : 'Save settings'}}</button>
-        </form>
-      } @else if (configError()) {
-        <p role="alert">{{configError()}}</p><button mat-stroked-button (click)="loadConfig()">Retry</button>
-      } @else { <p class="muted" role="status">Loading scanner settings…</p> }
-    </section>
   </div>
   <div class="stack">
     <section class="panel">
-      <h2><qp-icon name="trend" /> Live signals</h2>
+      <h2><qp-icon name="trend" /> Trade setups</h2>
       @if (signals(); as page) {
         @if (page.items.length) {
           <div class="signal-list">@for (row of page.items; track $index) {
@@ -83,8 +66,8 @@
               @if (row.reasons) { <p>{{row.reasons}}</p> }</article>
           }</div>
           <mat-paginator aria-label="Signal pages" [length]="page.totalElements" [pageIndex]="page.page" [pageSize]="pageSize" [hidePageSize]="true" [disabled]="refreshing() || !!busy()" (page)="refresh($event.pageIndex)" />
-        } @else { <p class="empty muted">No live signals recorded in this session.</p> }
-      } @else { <p class="empty muted">{{refreshing() ? 'Loading signals…' : 'Signals unavailable.'}}</p> }
+        } @else { <p class="empty muted">No trade setups detected so far this session.</p> }
+      } @else { <p class="empty muted">{{refreshing() ? 'Loading trade setups…' : 'Trade setups unavailable.'}}</p> }
     </section>
     <section class="panel">
       <h2><qp-icon name="chart" /> Completed candles</h2>
@@ -95,7 +78,7 @@
             <tbody>@for (row of page.items; track $index) {
               <tr><td><strong>{{row.symbol}}</strong><small class="muted">{{row.candleStart | date:'dd MMM HH:mm':'+0530'}}</small></td>
                 <td class="number">{{row.open | number:'1.2-2'}}</td><td class="number">{{row.high | number:'1.2-2'}}</td><td class="number">{{row.low | number:'1.2-2'}}</td><td class="number">{{row.close | number:'1.2-2'}}</td>
-                <td class="number">{{row.volume | number}}</td><td>{{row.evaluationType.replaceAll('_', ' ')}}</td></tr>
+                <td class="number">{{row.volume | number}}</td><td>{{row.evaluationType === 'NO_TRADE' ? 'No setup' : row.evaluationType.replaceAll('_', ' ')}}</td></tr>
             }</tbody>
           </table></div>
           <mat-paginator aria-label="Candle pages" [length]="page.totalElements" [pageIndex]="page.page" [pageSize]="pageSize" [hidePageSize]="true" [disabled]="refreshing() || !!busy()" (page)="refresh(signals()?.page ?? 0, $event.pageIndex)" />

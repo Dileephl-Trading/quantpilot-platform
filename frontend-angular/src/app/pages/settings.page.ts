@@ -9,6 +9,8 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { ApiService } from '../core/api.service';
 import { IconComponent } from '../components/icon.component';
 
+import { ScannerSettingsComponent } from '../components/scanner-settings.component';
+
 interface Profile {
   mode: string; broker: string; exchange: string; segment: string; product: string;
   allocatedCapital: number; maxLossPerTrade: number; maxDailyLoss: number;
@@ -16,7 +18,7 @@ interface Profile {
 }
 
 @Component({
-  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatSlideToggleModule, IconComponent],
+  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatSlideToggleModule, IconComponent, ScannerSettingsComponent],
   templateUrl: './settings.page.html',
   styleUrl: './settings.page.scss'
 })

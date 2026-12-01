@@ -8,7 +8,6 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatPaginatorModule } from '@angular/material/paginator';
 import { MatSelectModule } from '@angular/material/select';
-import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { ApiService } from '../core/api.service';
 import { IconComponent } from '../components/icon.component';
 import { Candle, LiveFeed, WatchSymbol } from '../models/overview';
@@ -18,14 +17,10 @@ interface Setup { symbol: string; candleStart: string; type: string; referencePr
 interface Evaluation extends Candle { volume: number; evaluationType: string; }
 interface Page<T> { items: T[]; totalElements: number; page: number; }
 interface Instrument { instrumentToken: number; tradingsymbol: string; name: string; }
-interface Config {
-  enabled: boolean; candleInterval: string; openingRangeCandles: number;
-  volumeLookback: number; volumeMultiplier: number; minimumCandles: number;
-}
 
 @Component({
   imports: [CurrencyPipe, DatePipe, DecimalPipe, FormsModule, RouterLink, MatButtonModule, MatFormFieldModule,
-    MatInputModule, MatPaginatorModule, MatSelectModule, MatSlideToggleModule, IconComponent],
+    MatInputModule, MatPaginatorModule, MatSelectModule, IconComponent],
   templateUrl: './scanner.page.html',
   styleUrl: './scanner.page.scss'
 })
@@ -39,29 +34,17 @@ export class ScannerPage {
   readonly signals = signal<Page<Setup> | null>(null);
   readonly candles = signal<Page<Evaluation> | null>(null);
   readonly instruments = signal<Instrument[]>([]);
-  readonly config = signal<Config | null>(null);
   readonly busy = signal('');
   readonly refreshing = signal(false);
   readonly error = timedFeedback('', ERROR_MS);
   readonly refreshError = signal('');
-  readonly configError = signal('');
   readonly notice = timedFeedback('', SUCCESS_MS);
   readonly pageSize = 10;
   searchText = '';
   token: number | null = null;
-  readonly intervals = [['MINUTE','1 minute'],['THREE_MINUTE','3 minutes'],['FIVE_MINUTE','5 minutes'],
-    ['TEN_MINUTE','10 minutes'],['FIFTEEN_MINUTE','15 minutes'],['THIRTY_MINUTE','30 minutes'],
-    ['SIXTY_MINUTE','1 hour'],['DAY','Daily']];
-  readonly settings = [
-    { key: 'openingRangeCandles', label: 'Opening range candles', step: 1 },
-    { key: 'volumeLookback', label: 'Volume lookback', step: 1 },
-    { key: 'volumeMultiplier', label: 'Volume multiplier', step: 0.01 },
-    { key: 'minimumCandles', label: 'Minimum candles', step: 1 }
-  ] as const;
 
   constructor() {
     void this.refresh();
-    void this.loadConfig();
     const timer = window.setInterval(() => { if (!this.busy()) void this.refresh(); }, 10000);
     inject(DestroyRef).onDestroy(() => window.clearInterval(timer));
   }
@@ -80,12 +63,6 @@ export class ScannerPage {
       ]);
       this.refreshError.set(results.flatMap(result => result.status === 'rejected' ? [String(result.reason?.message ?? result.reason)] : []).join(' · '));
     } finally { this.refreshing.set(false); }
-  }
-
-  async loadConfig() {
-    this.configError.set('');
-    try { this.config.set(await this.api.request<Config>('scanner/config')); }
-    catch (error) { this.configError.set(this.message(error)); }
   }
 
   monitor(command: 'start' | 'stop') {
@@ -146,15 +123,6 @@ export class ScannerPage {
       await this.api.request('live-market/watchlist/' + row.instrumentToken, 'DELETE');
       this.watchlist.set(await this.api.request<WatchSymbol[]>('live-market/watchlist'));
       this.notice.set(row.symbol + ' removed.');
-    });
-  }
-
-  save(config: Config) {
-    return this.run('settings', async () => {
-      const { enabled, candleInterval, openingRangeCandles, volumeLookback, volumeMultiplier, minimumCandles } = config;
-      this.config.set(await this.api.request<Config>('scanner/config', 'PUT',
-        { enabled, candleInterval, openingRangeCandles, volumeLookback, volumeMultiplier, minimumCandles }));
-      this.notice.set('Scanner settings saved.');
     });
   }
 

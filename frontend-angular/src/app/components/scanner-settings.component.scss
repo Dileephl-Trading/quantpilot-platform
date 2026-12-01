@@ -1,0 +1,6 @@
+:host { display:block; margin-top:20px; }
+.panel { padding:clamp(16px,3vw,24px); }
+h2 { display:flex; align-items:center; gap:8px; margin:0 0 16px; }
+form,.fields { display:grid; gap:16px; }
+.fields { grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr)); }
+.actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
