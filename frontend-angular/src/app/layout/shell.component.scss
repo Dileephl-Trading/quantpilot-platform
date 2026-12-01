@@ -67,3 +67,11 @@ nav qp-icon, button qp-icon { margin-right:6px; }
   .login-mark { width:34px; height:34px; border-radius:9px; }
   .login-form { min-height:0; }
 }
+
+.login-form input:autofill,
+.login-form input:-webkit-autofill {
+  box-shadow:0 0 0 1000px var(--bg-panel) inset;
+  -webkit-text-fill-color:var(--text-primary);
+  caret-color:var(--text-primary);
+}
+.login-form input::selection { background:var(--accent-subtle); color:var(--text-primary); }

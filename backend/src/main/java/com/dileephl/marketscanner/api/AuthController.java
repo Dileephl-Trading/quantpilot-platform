@@ -3,6 +3,7 @@ package com.dileephl.marketscanner.api;
 import com.dileephl.marketscanner.config.QuantPilotSecurityProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -57,7 +58,7 @@ public class AuthController {
             SecurityContextHolder.setContext(context);
             securityContextRepository.saveContext(context, httpRequest, httpResponse);
 
-            return ResponseEntity.ok(AuthView.authenticated(authentication.getName()));
+            return ResponseEntity.ok(AuthView.authenticated(authentication.getName(), httpRequest.getSession(false)));
         } catch (BadCredentialsException | AuthenticationServiceException exception) {
             SecurityContextHolder.clearContext();
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
@@ -94,14 +95,14 @@ public class AuthController {
     }
 
     @GetMapping("/me")
-    public ResponseEntity<AuthView> me(Authentication authentication) {
+    public ResponseEntity<AuthView> me(Authentication authentication, HttpServletRequest httpRequest) {
         if (!securityProperties.enabled()) {
             return ResponseEntity.ok(AuthView.authenticated("local"));
         }
         if (authentication == null || !authentication.isAuthenticated()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(AuthView.authenticated(authentication.getName()));
+        return ResponseEntity.ok(AuthView.authenticated(authentication.getName(), httpRequest.getSession(false)));
     }
 
     @PostMapping("/logout")
@@ -124,9 +125,13 @@ public class AuthController {
             String password) {
     }
 
-    public record AuthView(boolean authenticated, String username) {
+    public record AuthView(boolean authenticated, String username, Integer sessionTimeoutSeconds) {
         static AuthView authenticated(String username) {
-            return new AuthView(true, username);
+            return authenticated(username, null);
+        }
+
+        static AuthView authenticated(String username, HttpSession session) {
+            return new AuthView(true, username, session == null ? null : session.getMaxInactiveInterval());
         }
     }
 

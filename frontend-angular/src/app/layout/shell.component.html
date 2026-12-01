@@ -24,6 +24,7 @@
               [attr.aria-label]="passwordVisible() ? 'Hide password' : 'Show password'"
               (click)="passwordVisible.set(!passwordVisible())">{{passwordVisible() ? 'Hide' : 'Show'}}</button>
           </mat-form-field>
+          @if (sessionEnded()) { <p class="muted" role="status">{{sessionEnded()}}</p> }
           @if (error()) {
             <div class="login-error" role="alert">
               <span>{{error()}}</span><button type="button" mat-button (click)="error.set('')">Dismiss</button>
@@ -55,7 +56,7 @@
   <nav class="mobile-nav" aria-label="Mobile workspace">
     @for (item of primaryNavigation; track item.path) {
       <a [routerLink]="item.path" routerLinkActive="selected" ariaCurrentWhenActive="page">
-        <qp-icon [name]="item.icon" /><span>{{item.path === '/orders' ? 'Orders' : item.path === '/journal' ? 'Journal' : item.label}}</span>
+        <qp-icon [name]="item.icon" /><span>{{item.path === '/orders' ? 'Orders' : item.path === '/paper-journal' ? 'Journal' : item.label}}</span>
       </a>
     }
     <button type="button" [matMenuTriggerFor]="moreMenu"><qp-icon name="settings" /><span>More</span></button>

@@ -38,7 +38,7 @@
         <article><div class="signal-heading"><strong>{{row.symbol}}</strong><span class="badge" [class.watch-short]="row.type === 'WATCH_SHORT'" [class.watch-long]="row.type === 'WATCH_LONG'">{{row.type.replaceAll('_', ' ')}}</span></div>
           <small class="muted">{{row.candleStart | date:'dd MMM HH:mm':'+0530'}} IST · {{(row.referencePrice | currency:'INR') ?? '—'}}</small>
           @if (row.reasons) { <p>{{row.reasons}}</p> }
-          <a mat-button routerLink="/scanner-history/candles" [queryParams]="{symbol: row.symbol, candleStart: row.candleStart}">View candle evaluation</a>
+          <a mat-button routerLink="/scanner-history/candle-evaluations" [queryParams]="{symbol: row.symbol, candleStart: row.candleStart}">View candle evaluation</a>
         </article>
       }</div>
     } @else { <p class="empty muted">No trade setups detected so far this session.</p> }

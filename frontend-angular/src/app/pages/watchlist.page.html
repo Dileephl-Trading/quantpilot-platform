@@ -1,13 +1,13 @@
 <header class="heading">
   <h1>Watchlist</h1>
-  <a mat-stroked-button routerLink="/scanner">Live Monitor</a>
+  <a mat-stroked-button routerLink="/live-monitor">Live Monitor</a>
 </header>
 @if (error() || refreshError()) { <p class="feedback error" role="alert">{{error() || refreshError()}} @if (error()) { <button type="button" mat-button (click)="error.set('')">Dismiss</button> }</p> }
 @if (notice()) { <p class="feedback" role="status">{{notice()}}</p> }
 
 <section class="panel watchlist-panel" aria-label="Watchlist symbols">
   @if (kiteConnected() === false) {
-    <p class="watchlist-hint" role="status">Connect Kite first to search or add symbols. <a mat-button routerLink="/market/kite">Connect Kite</a></p>
+    <p class="watchlist-hint" role="status">Connect Kite first to search or add symbols. <a mat-button routerLink="/market/kite-connection">Connect Kite</a></p>
   }
   <form class="search" (ngSubmit)="search()">
     <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Find an NSE instrument</mat-label><input matInput name="search" [(ngModel)]="searchText" placeholder="SBIN or company name"></mat-form-field>

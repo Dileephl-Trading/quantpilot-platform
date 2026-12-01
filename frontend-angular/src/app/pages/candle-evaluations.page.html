@@ -5,7 +5,7 @@
 @if (filter(); as selected) {
   <div class="heading filter">
     <span>{{selected.symbol}} · {{selected.candleStart | date:'dd MMM HH:mm':'+0530'}} IST</span>
-    <a mat-button routerLink="/scanner-history/candles">Show all candles</a>
+    <a mat-button routerLink="/scanner-history/candle-evaluations">Show all candles</a>
   </div>
 }
 @if (error()) { <p role="alert">{{error()}}</p> }
