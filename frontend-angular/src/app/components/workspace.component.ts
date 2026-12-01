@@ -10,6 +10,7 @@ import { MatPaginatorModule } from '@angular/material/paginator';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { ApiService } from '../core/api.service';
+import { VerificationAnalysisComponent } from './verification-analysis.component';
 import { Dataset, Row, Task, Workspace } from '../models/workspace';
 
 interface TableState { rows: Row[]; count: number; page: number; error?: string; }
@@ -17,7 +18,7 @@ interface TableState { rows: Row[]; count: number; page: number; error?: string;
 @Component({
   selector: 'qp-workspace',
   imports: [CurrencyPipe, DatePipe, JsonPipe, FormsModule, MatButtonModule, MatCardModule,
-    MatFormFieldModule, MatInputModule, MatPaginatorModule, MatProgressBarModule, MatSelectModule],
+    MatFormFieldModule, MatInputModule, MatPaginatorModule, MatProgressBarModule, MatSelectModule, VerificationAnalysisComponent],
   templateUrl: './workspace.component.html',
   styleUrl: './workspace.component.scss'
 })

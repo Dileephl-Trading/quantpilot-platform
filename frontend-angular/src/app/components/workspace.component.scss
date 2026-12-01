@@ -18,3 +18,5 @@ mat-form-field { width:100%; min-width:0; }
 .gain { color:var(--market-up); } .loss { color:var(--market-down); }
 .feedback { background:var(--market-down-subtle); padding:12px 16px; border-radius:8px; }
 pre { overflow:auto; max-height:36rem; white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.badge.blocked { background:var(--market-down-subtle); color:var(--market-down); }

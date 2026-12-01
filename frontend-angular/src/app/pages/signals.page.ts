@@ -44,11 +44,13 @@ export class SignalsPage {
         },
         {
           "key": "decision",
-          "label": "Decision"
+          "label": "Decision",
+          "format": "decision"
         },
         {
           "key": "analysis",
-          "label": "Analysis"
+          "label": "Analysis",
+          "format": "verification"
         },
         {
           "key": "orderId",
