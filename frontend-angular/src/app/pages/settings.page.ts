@@ -1,3 +1,4 @@
+import { timedFeedback, ERROR_MS, SUCCESS_MS } from '../core/feedback';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -23,8 +24,8 @@ export class SettingsPage {
   private readonly api = inject(ApiService);
   readonly profile = signal<Profile | null>(null);
   readonly busy = signal(false);
-  readonly error = signal('');
-  readonly saved = signal(false);
+  readonly error = timedFeedback('', ERROR_MS);
+  readonly saved = timedFeedback(false, SUCCESS_MS);
   readonly routing = [
     { key: 'broker', label: 'Broker' }, { key: 'exchange', label: 'Exchange' },
     { key: 'segment', label: 'Segment' }, { key: 'product', label: 'Product' }

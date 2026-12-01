@@ -1,3 +1,4 @@
+import { timedFeedback, SUCCESS_MS } from '../core/feedback';
 import { CurrencyPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -23,7 +24,7 @@ export class ExecutionPage {
   readonly preview = signal<Preview | null>(null);
   readonly action = signal('');
   readonly error = signal('');
-  readonly notice = signal('');
+  readonly notice = timedFeedback('', SUCCESS_MS);
   readonly sides = ['BUY', 'SELL'];
   readonly orderTypes = ['LIMIT', 'MARKET', 'SL', 'SL-M'];
   readonly exchanges = ['NSE', 'BSE'];

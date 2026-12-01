@@ -3,7 +3,7 @@
   <button mat-stroked-button (click)="refresh()" [disabled]="!!action()">{{action() === 'refresh' ? 'Refreshing…' : 'Refresh'}}</button>
 </div>
 
-@if (error()) { <p class="feedback" role="alert">{{error()}}</p> }
+@if (error()) { <p class="feedback" role="alert">{{error()}} <button type="button" mat-button (click)="error.set('')">Dismiss</button></p> }
 
 <section class="panel connection" aria-label="Broker connection">
   <span class="connection-icon"><qp-icon name="bolt" /></span>

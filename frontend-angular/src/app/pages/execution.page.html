@@ -2,7 +2,7 @@
   <div><h1>Execution</h1><p class="muted">Check risk and manage broker orders.</p></div>
   <a mat-stroked-button routerLink="/orders">Placed orders</a>
 </header>
-@if (error()) { <p class="feedback error" role="alert">{{error()}}</p> }
+@if (error()) { <p class="feedback error" role="alert">{{error()}} <button type="button" mat-button (click)="error.set('')">Dismiss</button></p> }
 @if (notice()) { <p class="feedback" role="status">{{notice()}}</p> }
 
 <section class="panel status">

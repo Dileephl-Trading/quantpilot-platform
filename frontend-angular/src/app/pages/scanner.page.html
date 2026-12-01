@@ -1,6 +1,6 @@
 <header class="heading"><div><h1>Scanner</h1><p class="muted">Monitor your watchlist and review completed candle evaluations.</p></div>
   <a mat-stroked-button routerLink="/signals">Signal history</a></header>
-@if (error() || refreshError()) { <p class="feedback error" role="alert">{{error() || refreshError()}}</p> }
+@if (error() || refreshError()) { <p class="feedback error" role="alert">{{error() || refreshError()}} @if (error()) { <button type="button" mat-button (click)="error.set('')">Dismiss</button> }</p> }
 @if (notice()) { <p class="feedback" role="status">{{notice()}}</p> }
 
 <section class="panel monitor" aria-label="Market monitor">

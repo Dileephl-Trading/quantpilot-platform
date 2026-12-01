@@ -1,3 +1,4 @@
+import { timedFeedback, ERROR_MS, SUCCESS_MS } from '../core/feedback';
 import { CurrencyPipe, DatePipe, JsonPipe } from '@angular/common';
 import { Component, DestroyRef, inject, input, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -30,6 +31,8 @@ export class WorkspaceComponent implements OnInit {
   readonly busy = signal<string | null>(null);
   readonly loading = signal(false);
   readonly error = signal('');
+  readonly feedback = timedFeedback('', ERROR_MS);
+  readonly success = timedFeedback('', SUCCESS_MS);
   readonly result = signal<unknown>(undefined);
   private destroyed = false;
 
@@ -77,7 +80,7 @@ export class WorkspaceComponent implements OnInit {
 
   async run(task: Task) {
     if (this.busy() || this.loadingForms().has(task.label) || (task.confirm && !window.confirm(task.confirm))) return;
-    this.error.set(''); this.result.set(undefined); this.busy.set(task.label);
+    this.error.set(''); this.feedback.set(''); this.success.set(''); this.result.set(undefined); this.busy.set(task.label);
     try {
       const values = this.values[task.label];
       const body: Row = {};
@@ -114,9 +117,13 @@ export class WorkspaceComponent implements OnInit {
         path === 'execution/orders' && task.method === 'POST' ? { 'Idempotency-Key': crypto.randomUUID() } : undefined);
       const url = path === 'integrations/zerodha/login-url' ? result?.['loginUrl'] ?? result?.['url'] : null;
       if (typeof url === 'string' && !this.destroyed) window.location.assign(url);
-      this.result.set(result ?? 'Completed');
+      if (result != null) this.result.set(result);
+      if (task.method !== 'GET') this.success.set(task.label + ' completed.');
       if (task.method !== 'GET') await this.reload();
-    } catch (error) { this.error.set(this.message(error)); }
+    } catch (error) {
+      if (task.endpoint.startsWith('execution/orders')) this.error.set(this.message(error));
+      else this.feedback.set(this.message(error));
+    }
     finally { this.busy.set(null); }
   }
   scalar(value: unknown): string { return value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value); }

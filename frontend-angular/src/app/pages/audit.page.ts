@@ -1,3 +1,4 @@
+import { timedFeedback, ERROR_MS } from '../core/feedback';
 import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -17,7 +18,7 @@ export class AuditPage {
   private readonly api = inject(ApiService);
   readonly data = signal<AuditPageData | null>(null);
   readonly busy = signal(false);
-  readonly error = signal('');
+  readonly error = timedFeedback('', ERROR_MS);
   readonly pageSize = 10;
 
   constructor() { void this.load(0); }

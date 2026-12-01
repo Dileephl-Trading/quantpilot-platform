@@ -1,5 +1,5 @@
 <header class="intro"><h1>Trading profile</h1><p class="muted">Configure execution mode, position limits, and risk controls.</p></header>
-@if (error()) { <p class="notice" role="alert">{{error()}}</p> }
+@if (error()) { <p class="notice" role="alert">{{error()}} <button type="button" mat-button (click)="error.set('')">Dismiss</button></p> }
 @if (profile(); as draft) {
   <form #profileForm="ngForm" (ngSubmit)="profileForm.valid && save(draft)" (input)="saved.set(false)">
     <div class="profile-grid">

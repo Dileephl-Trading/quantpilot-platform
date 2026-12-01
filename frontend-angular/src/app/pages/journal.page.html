@@ -5,7 +5,7 @@
     <a mat-stroked-button href="/api/v1/paper-trades/export">Export CSV</a>
   </div>
 </header>
-@if (error()) { <p class="feedback error" role="alert">{{error()}}</p> }
+@if (error()) { <p class="feedback error" role="alert">{{error()}} <button type="button" mat-button (click)="error.set('')">Dismiss</button></p> }
 @if (notice()) { <p class="feedback" role="status">{{notice()}}</p> }
 
 <section class="metrics" aria-label="Session summary">

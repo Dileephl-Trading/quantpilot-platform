@@ -1,3 +1,4 @@
+import { timedFeedback, ERROR_MS } from '../core/feedback';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
@@ -22,7 +23,7 @@ export class ShellComponent {
   readonly secondaryNavigation = navigation.filter(item => !this.primaryNavigation.includes(item));
   readonly loading = signal(true);
   readonly busy = signal(false);
-  readonly error = signal('');
+  readonly error = timedFeedback('', ERROR_MS);
   username = '';
   password = '';
   constructor() {

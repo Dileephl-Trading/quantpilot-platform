@@ -1,3 +1,4 @@
+import { timedFeedback, ERROR_MS, SUCCESS_MS } from '../core/feedback';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -29,8 +30,8 @@ export class JournalPage {
   readonly summary = signal<Summary | null>(null);
   readonly busy = signal(false);
   readonly loaded = signal(false);
-  readonly error = signal('');
-  readonly notice = signal('');
+  readonly error = timedFeedback('', ERROR_MS);
+  readonly notice = timedFeedback('', SUCCESS_MS);
   readonly action = signal<Action | null>(null);
   readonly replay = signal<ReplayEvent[]>([]);
   readonly intentPrices = [

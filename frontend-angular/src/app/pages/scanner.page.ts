@@ -1,3 +1,4 @@
+import { timedFeedback, ERROR_MS, SUCCESS_MS } from '../core/feedback';
 import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -41,10 +42,10 @@ export class ScannerPage {
   readonly config = signal<Config | null>(null);
   readonly busy = signal('');
   readonly refreshing = signal(false);
-  readonly error = signal('');
+  readonly error = timedFeedback('', ERROR_MS);
   readonly refreshError = signal('');
   readonly configError = signal('');
-  readonly notice = signal('');
+  readonly notice = timedFeedback('', SUCCESS_MS);
   readonly pageSize = 10;
   searchText = '';
   token: number | null = null;

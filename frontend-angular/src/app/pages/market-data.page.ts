@@ -1,3 +1,4 @@
+import { timedFeedback, ERROR_MS, SUCCESS_MS } from '../core/feedback';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -27,14 +28,14 @@ export class MarketDataPage {
   readonly pageSize = 10;
   readonly pageCount = computed(() => Math.ceil(this.instruments().length / this.pageSize));
   readonly visibleInstruments = computed(() => this.instruments().slice(this.page() * this.pageSize, (this.page() + 1) * this.pageSize));
-  readonly notice = signal('');
+  readonly notice = timedFeedback('', SUCCESS_MS);
   readonly searched = signal(false);
   readonly searchHint = signal(false);
   readonly evaluation = signal<{ type: string; reasons?: string | string[] } | null>(null);
   readonly selected = signal<Instrument | null>(null);
   readonly candles = signal<HistoricalCandle[] | null>(null);
   readonly action = signal<string | null>(null);
-  readonly error = signal('');
+  readonly error = timedFeedback('', ERROR_MS);
   readonly query = signal('');
   readonly sector = signal('');
   readonly sectors = ['AUTO', 'BANKING', 'ENERGY', 'FMCG', 'IT', 'PHARMA', 'OTHER'];

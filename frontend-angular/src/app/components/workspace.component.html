@@ -65,6 +65,9 @@
       </form></mat-card>
     }
   </div>
-  @if (error()) { <p role="alert" class="feedback">{{error()}}</p> }
+  @if (error() || feedback()) {
+    <p role="alert" class="feedback">{{error() || feedback()}} <button type="button" mat-button (click)="error.set(''); feedback.set('')">Dismiss</button></p>
+  }
+  @if (success()) { <p role="status">{{success()}}</p> }
   @if (result() !== undefined) { <pre class="panel" aria-live="polite">{{result() | json}}</pre> }
 }

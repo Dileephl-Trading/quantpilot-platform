@@ -2,7 +2,7 @@
   <div><h1>Audit log</h1><p class="muted">Review recorded activity and changes in QuantPilot.</p></div>
   <button mat-stroked-button (click)="load()" [disabled]="busy()">{{busy() ? 'Refreshing…' : 'Refresh'}}</button>
 </header>
-@if (error()) { <p class="notice" role="alert">{{error()}}</p> }
+@if (error()) { <p class="notice" role="alert">{{error()}} <button type="button" mat-button (click)="error.set('')">Dismiss</button></p> }
 <section class="panel">
   <div class="table-heading">
     <h2><qp-icon name="audit" /> Activity history</h2>
