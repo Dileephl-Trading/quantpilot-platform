@@ -2,7 +2,7 @@ import { timedFeedback, SUCCESS_MS } from '../core/feedback';
 import { CurrencyPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -14,12 +14,13 @@ interface Automation { enabled: boolean; sessionConnected: boolean; killSwitchEn
 interface Preview { allowed: boolean; maxAllowedQuantity: number; proposedRisk: number; reasons: string[]; executionMode: string; }
 
 @Component({
-  imports: [FormsModule, RouterLink, CurrencyPipe, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, IconComponent],
+  imports: [FormsModule, CurrencyPipe, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, IconComponent],
   templateUrl: './execution.page.html',
   styleUrl: './execution.page.scss'
 })
 export class ExecutionPage {
   private readonly api = inject(ApiService);
+  readonly automationView = inject(ActivatedRoute).snapshot.data['automation'] === true;
   readonly status = signal<Automation | null>(null);
   readonly preview = signal<Preview | null>(null);
   readonly action = signal('');
@@ -35,7 +36,7 @@ export class ExecutionPage {
   cancelId = '';
   private pendingSubmission: { fingerprint: string; key: string } | null = null;
 
-  constructor() { void this.refresh(); }
+  constructor() { if (this.automationView) void this.refresh(); }
   get needsTrigger() { return this.ticket.orderType === 'SL' || this.ticket.orderType === 'SL-M'; }
 
   refresh() {
@@ -71,7 +72,7 @@ export class ExecutionPage {
       this.pendingSubmission = { fingerprint, key };
       const result = await this.api.request<{ orderId: string }>('execution/orders', 'POST', order, { 'Idempotency-Key': key });
       this.pendingSubmission = null;
-      this.notice.set('Order submitted · ' + result.orderId + '. Check Placed orders for broker status.');
+      this.notice.set('Order submitted · ' + result.orderId + '. Check Order history for broker status.');
     });
   }
 
@@ -81,7 +82,7 @@ export class ExecutionPage {
     return this.run('cancel', async () => {
       await this.api.request('execution/orders/' + encodeURIComponent(orderId), 'DELETE');
       this.cancelId = '';
-      this.notice.set('Cancellation requested. Check Placed orders for broker status.');
+      this.notice.set('Cancellation requested. Check Order history for broker status.');
     });
   }
 

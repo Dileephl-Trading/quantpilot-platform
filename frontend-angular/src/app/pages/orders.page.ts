@@ -8,7 +8,7 @@ import { Workspace } from '../models/workspace';
 })
 export class OrdersPage {
   readonly definition: Workspace = {
-  "title": "Placed orders",
+  "title": "Order history",
   "datasets": [
     {
       "title": "Order lifecycle",

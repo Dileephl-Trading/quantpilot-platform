@@ -1,7 +1,7 @@
 import { timedFeedback, ERROR_MS, SUCCESS_MS } from '../core/feedback';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -22,6 +22,9 @@ interface HistoricalCandle { timestamp: string; open: number; high: number; low:
 })
 export class MarketDataPage {
   private readonly api = inject(ApiService);
+  private readonly route = inject(ActivatedRoute);
+  readonly connectionView = this.route.snapshot.data['connection'] === true;
+  readonly kiteResult = this.route.snapshot.queryParamMap.get('kite');
   readonly status = signal<KiteStatus | null>(null);
   readonly instruments = signal<Instrument[]>([]);
   readonly page = signal(0);

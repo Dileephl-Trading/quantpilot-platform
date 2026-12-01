@@ -7,7 +7,7 @@
 
 <section class="panel watchlist-panel" aria-label="Watchlist symbols">
   @if (kiteConnected() === false) {
-    <p class="watchlist-hint" role="status">Connect Kite first to search or add symbols. <a mat-button routerLink="/market-data">Connect in Market data</a></p>
+    <p class="watchlist-hint" role="status">Connect Kite first to search or add symbols. <a mat-button routerLink="/market/kite">Connect Kite</a></p>
   }
   <form class="search" (ngSubmit)="search()">
     <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Find an NSE instrument</mat-label><input matInput name="search" [(ngModel)]="searchText" placeholder="SBIN or company name"></mat-form-field>

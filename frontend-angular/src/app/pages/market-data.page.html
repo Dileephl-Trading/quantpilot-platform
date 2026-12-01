@@ -1,10 +1,15 @@
 <div class="page-heading">
-  <h1>Market data</h1>
+  <h1>{{connectionView ? 'Kite connection' : 'Instrument explorer'}}</h1>
   <button mat-stroked-button (click)="refresh()" [disabled]="!!action()">{{action() === 'refresh' ? 'Refreshing…' : 'Refresh'}}</button>
 </div>
 
 @if (error()) { <p class="feedback" role="alert">{{error()}} <button type="button" mat-button (click)="error.set('')">Dismiss</button></p> }
 
+@if (notice()) { <p class="scanner-notice" role="status">{{notice()}}</p> }
+@if (connectionView) {
+  @if (kiteResult === 'error' && status() && !status()?.accessTokenConfigured) {
+    <p role="alert">Kite sign-in could not be completed. Try connecting again.</p>
+  }
 <section class="panel connection" aria-label="Broker connection">
   <span class="connection-icon"><qp-icon name="bolt" /></span>
   <h2>Zerodha Kite</h2>
@@ -17,18 +22,17 @@
   <button class="connect" mat-flat-button (click)="connect()" [disabled]="!!action()">
     {{action() === 'connect' ? 'Connecting…' : status()?.accessTokenConfigured ? 'Reconnect Kite' : 'Connect Kite'}}
   </button>
+  <button mat-stroked-button (click)="sync()" [disabled]="!!action() || !status()?.accessTokenConfigured">{{action() === 'sync' ? 'Syncing…' : 'Sync instruments'}}</button>
 </section>
 
-<section class="panel scanner-link">
-  <div><h2><qp-icon name="scan" /> Live monitoring</h2><p class="muted">Manage the live feed, watchlist, and scanner rules in Scanner.</p></div>
-  <div class="link-actions"><a mat-stroked-button routerLink="/signals">Signal history</a><a mat-flat-button routerLink="/scanner">Open Scanner</a></div>
-</section>
-@if (notice()) { <p class="scanner-notice" role="status">{{notice()}}</p> }
-
+} @else {
+@if (status() && !status()?.accessTokenConfigured) {
+  <p class="muted"><a mat-button routerLink="/market/kite">Connect Kite</a> to sync instruments and fetch candles.</p>
+}
 <div class="market-grid">
   <section class="panel">
     <div class="section-heading">
-      <h2>Instrument explorer</h2>
+      <h2>Search instruments</h2>
       <button #syncButton mat-stroked-button (click)="sync()" [disabled]="!!action()">{{action() === 'sync' ? 'Syncing…' : 'Sync instruments'}}</button>
     </div>
     <form class="filters" (ngSubmit)="search()">
@@ -133,4 +137,5 @@
       </table></div>
     } @else { <p class="muted">No candles for the selected range.</p> }
   </section>
+}
 }

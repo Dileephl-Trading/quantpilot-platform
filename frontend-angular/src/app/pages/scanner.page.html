@@ -1,11 +1,11 @@
 <header class="heading"><div><h1>Live Monitor</h1><p class="muted">Check feed status and today’s trade setups.</p></div>
-  <a mat-stroked-button routerLink="/signals">Signal history</a></header>
+  <a mat-stroked-button routerLink="/scanner-history">Scanner History</a></header>
 @if (error() || refreshError()) { <p class="feedback error" role="alert">{{error() || refreshError()}} @if (error()) { <button type="button" mat-button (click)="error.set('')">Dismiss</button> }</p> }
 @if (notice()) { <p class="feedback" role="status">{{notice()}}</p> }
 
 <section class="panel monitor" aria-label="Market monitor">
   <div><h2><qp-icon name="scan" /> Market monitor</h2>
-    <div class="monitor-info"><span class="badge">{{(feed()?.state ?? 'Status unavailable').replaceAll('_', ' ')}}</span><a routerLink="/watchlist">{{watchlistCount() === null ? 'View watchlist' : watchlistCount() + ' watchlist symbols'}}</a>
+    <div class="monitor-info"><span class="badge">{{(feed()?.state ?? 'Status unavailable').replaceAll('_', ' ')}}</span><a routerLink="/market/watchlist">{{watchlistCount() === null ? 'View watchlist' : watchlistCount() + ' watchlist symbols'}}</a>
       @if (feed()?.lastTickAt; as tick) { <span class="muted">Last tick {{tick | date:'HH:mm:ss':'+0530'}} IST</span> }
       @if (latestCandle(); as candle) { <span class="muted">Latest evaluated candle {{candle.candleStart | date:'HH:mm':'+0530'}} IST</span> }
     </div>
@@ -38,7 +38,7 @@
         <article><div class="signal-heading"><strong>{{row.symbol}}</strong><span class="badge" [class.watch-short]="row.type === 'WATCH_SHORT'" [class.watch-long]="row.type === 'WATCH_LONG'">{{row.type.replaceAll('_', ' ')}}</span></div>
           <small class="muted">{{row.candleStart | date:'dd MMM HH:mm':'+0530'}} IST · {{(row.referencePrice | currency:'INR') ?? '—'}}</small>
           @if (row.reasons) { <p>{{row.reasons}}</p> }
-          <a mat-button routerLink="/signals/candles" [queryParams]="{symbol: row.symbol, candleStart: row.candleStart}">View candle evaluation</a>
+          <a mat-button routerLink="/scanner-history/candles" [queryParams]="{symbol: row.symbol, candleStart: row.candleStart}">View candle evaluation</a>
         </article>
       }</div>
     } @else { <p class="empty muted">No trade setups detected so far this session.</p> }

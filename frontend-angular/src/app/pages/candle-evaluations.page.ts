@@ -4,7 +4,6 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatPaginatorModule } from '@angular/material/paginator';
-import { SignalHistoryNavComponent } from '../components/signal-history-nav.component';
 import { ApiService } from '../core/api.service';
 import { Candle } from '../models/overview';
 
@@ -12,7 +11,7 @@ interface Evaluation extends Candle { volume: number; evaluationType: string; re
 interface EvaluationPage { items: Evaluation[]; totalElements: number; page: number; }
 
 @Component({
-  imports: [DatePipe, DecimalPipe, RouterLink, MatButtonModule, MatPaginatorModule, SignalHistoryNavComponent],
+  imports: [DatePipe, DecimalPipe, RouterLink, MatButtonModule, MatPaginatorModule],
   templateUrl: './candle-evaluations.page.html',
   styleUrl: './candle-evaluations.page.scss'
 })

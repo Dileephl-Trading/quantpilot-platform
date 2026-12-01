@@ -1,12 +1,11 @@
 <header class="heading">
-  <div><h1>Execution</h1><p class="muted">Check risk and manage broker orders.</p></div>
-  <a mat-stroked-button routerLink="/orders">Placed orders</a>
+  <div><h1>{{automationView ? 'Automation status' : 'Manual order'}}</h1></div>
 </header>
 @if (error()) { <p class="feedback error" role="alert">{{error()}} <button type="button" mat-button (click)="error.set('')">Dismiss</button></p> }
 @if (notice()) { <p class="feedback" role="status">{{notice()}}</p> }
 
+@if (automationView) {
 <section class="panel status">
-  <h2><qp-icon name="bolt" /> Automation status</h2>
   @if (status(); as current) {
     <span class="chip">{{current.enabled ? 'Automation enabled' : 'Automation off'}}</span>
     <span class="chip">{{current.sessionConnected ? 'Kite connected' : 'Kite disconnected'}}</span>
@@ -16,6 +15,7 @@
   <button mat-button (click)="refresh()" [disabled]="!!action()">Refresh status</button>
 </section>
 
+} @else {
 <div class="execution-grid">
   <section class="panel">
     <h2><qp-icon name="orders" /> Order ticket</h2>
@@ -77,3 +77,4 @@
     </section>
   </div>
 </div>
+}

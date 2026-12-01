@@ -1,4 +1,3 @@
-<qp-signal-history-nav />
 <header class="heading">
   <h1>Candle evaluations</h1>
   <button mat-stroked-button [disabled]="refreshing()" (click)="refresh()">Refresh</button>
@@ -6,7 +5,7 @@
 @if (filter(); as selected) {
   <div class="heading filter">
     <span>{{selected.symbol}} · {{selected.candleStart | date:'dd MMM HH:mm':'+0530'}} IST</span>
-    <a mat-button routerLink="/signals/candles">Show all candles</a>
+    <a mat-button routerLink="/scanner-history/candles">Show all candles</a>
   </div>
 }
 @if (error()) { <p role="alert">{{error()}}</p> }

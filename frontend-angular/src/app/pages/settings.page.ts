@@ -9,7 +9,6 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { ApiService } from '../core/api.service';
 import { IconComponent } from '../components/icon.component';
 
-import { ScannerSettingsComponent } from '../components/scanner-settings.component';
 
 interface Profile {
   mode: string; broker: string; exchange: string; segment: string; product: string;
@@ -18,7 +17,7 @@ interface Profile {
 }
 
 @Component({
-  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatSlideToggleModule, IconComponent, ScannerSettingsComponent],
+  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatSlideToggleModule, IconComponent],
   templateUrl: './settings.page.html',
   styleUrl: './settings.page.scss'
 })

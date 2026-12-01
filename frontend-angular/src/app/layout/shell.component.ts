@@ -19,7 +19,7 @@ import { navigation } from '../app.routes';
 export class ShellComponent {
   readonly api = inject(ApiService);
   readonly navigation = navigation;
-  readonly primaryNavigation = navigation.filter(item => ['/overview', '/scanner', '/orders', '/journal'].includes(item.path));
+  readonly primaryNavigation = navigation.filter(item => ['/overview', '/scanner', '/market', '/orders'].includes(item.path));
   readonly secondaryNavigation = navigation.filter(item => !this.primaryNavigation.includes(item));
   readonly loading = signal(true);
   readonly busy = signal(false);
