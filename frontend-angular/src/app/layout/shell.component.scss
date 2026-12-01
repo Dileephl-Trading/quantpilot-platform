@@ -4,6 +4,8 @@
 nav { display:flex; flex:1; gap:4px; overflow-x:auto; scrollbar-width:thin; min-width:0; }
 .toolbar button { flex:none; }
 nav a { flex:none; }
+.desktop-nav a { font-size:.8125rem; font-weight:500; }
+.desktop-nav a qp-icon { margin-right:4px; }
 nav qp-icon, button qp-icon { margin-right:6px; }
 .selected { background:var(--accent-primary); color:var(--text-inverse) !important; }
 .workspace { max-width:1760px; margin:auto; padding:16px clamp(16px,3vw,36px) 24px; }

@@ -7,7 +7,7 @@
 h2 { margin:0 0 10px; font-size:1.1rem; }
 h2 qp-icon { color:var(--accent-primary); }
 .scanner-grid,form { display:grid; gap:var(--qp-layout-gap); }
-.scanner-grid { grid-template-columns:minmax(290px,1fr) minmax(0,1.8fr); grid-template-rows:minmax(0, 2fr) minmax(0, 3fr); flex:1; min-height:0; }
+.scanner-grid { grid-template-columns:clamp(290px,30%,380px) minmax(0,1fr); grid-template-rows:minmax(0, 2fr) minmax(0, 3fr); flex:1; min-height:0; }
 
 
 mat-form-field { width:100%; min-width:0; }
@@ -37,6 +37,8 @@ form button { justify-self:start; }
 .watchlist-table th:first-child,.watchlist-table td:first-child { overflow-wrap:anywhere; }
 .watchlist-table .number { white-space:nowrap; }
 .watchlist-table .watchlist-action { width:1%; text-align:right; }
+.candles-panel .data-table .number { min-width:4.5rem; }
+.candles-panel .data-table td:last-child { min-width:6.5rem; }
 .list-paginator { display:block; margin-top:8px; background:transparent; }
 .signal-heading { flex-wrap:wrap; }
 .signal-heading strong { min-width:0; overflow-wrap:anywhere; }

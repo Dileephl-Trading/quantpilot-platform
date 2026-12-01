@@ -10,7 +10,7 @@ h2 { font-size:1.05rem; }
 .fields:empty { display:none; }
 mat-form-field { width:100%; min-width:0; }
 .table-wrap { border:1px solid var(--border-hairline); border-radius:10px; }
-.data-table th { font-size:.81rem; letter-spacing:.015em; }
+.data-table th { letter-spacing:.015em; }
 .data-table td { max-width:36rem; white-space:normal; overflow-wrap:anywhere; }
 .data-table tbody tr:last-child td { border-bottom:0; }
 .badge { display:inline-block; background:var(--bg-panel-elevated); color:var(--text-secondary); border-radius:6px; padding:3px 8px; font-size:.78rem; font-weight:650; }
