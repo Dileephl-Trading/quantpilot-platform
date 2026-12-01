@@ -39,7 +39,13 @@ The local production-like stack is intentionally bound to `127.0.0.1`; it is not
 - Pessimistic profile locks and versioned trade rows to prevent simultaneous risk decisions from consuming the same limits
 - Angular built into Nginx, with `/api` reverse-proxied to the internal backend service
 
-Create your local, uncommitted secret file once:
+Create a separate, Git-ignored `.env` on your local machine and on the production server. Use `.env.example` as the template. Existing deployments should keep their database credentials and Kite session encryption key when updating the file.
+
+Use `.env` for deployment settings (published images, frontend bind address and port, security origin, Kite callback URL), secrets, and any overrides you need. The common scanner and execution defaults are in `backend/src/main/resources/application.yml`. Docker Compose keeps the backend's network address and internal port fixed for the frontend proxy and health check.
+
+For local testing, leave `KITE_ORDER_ROUTING_ENABLED`, `LIVE_EXECUTION_ENABLED`, and `AUTOMATED_EXECUTION_ENABLED` set to `false`. Enable `KITE_MARKET_DATA_ENABLED` after configuring Kite if you want to exercise live market data. For production with published images, set `BACKEND_IMAGE` and `FRONTEND_IMAGE` in the server's `.env`, run `docker compose pull backend frontend`, then use `docker compose up -d --no-build`. Restore the production Kite Redirect URL in the developer console before connecting there.
+
+Create the local file once:
 
 ```bash
 cp .env.example .env
