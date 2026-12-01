@@ -28,6 +28,7 @@ html {
   html { @include mat.theme((density: -2)); }
 }
 * { box-sizing:border-box; }
+html { scrollbar-gutter:stable both-edges; }
 body { margin:0; background:var(--bg-canvas); color:var(--text-primary); font: 14px/1.4 Inter, system-ui, sans-serif; }
 h1 { margin:0; font-size:clamp(1.375rem,2.5vw,1.75rem); letter-spacing:-.03em; }
 h2 { margin:0 0 10px; font-size:1rem; }
@@ -84,7 +85,6 @@ qp-shell > .workspace:has(> qp-live-monitor) {
   flex:1;
   min-height:0;
   width:100%;
-  padding-top:clamp(8px,1.5vh,16px);
   padding-bottom:12px;
 }
 @media(max-width:920px) {

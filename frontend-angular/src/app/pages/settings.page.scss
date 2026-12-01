@@ -1,4 +1,4 @@
-:host { display:block; max-width:1080px; margin-inline:auto; }
+:host { display:block; min-width:0; }
 .intro { margin-bottom:24px; }
 .intro p,.safety p { margin:6px 0 0; }
 .profile-grid { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:var(--qp-layout-gap); }

@@ -1,4 +1,4 @@
-:host { display:block; max-width:1400px; margin-inline:auto; }
+:host { display:block; min-width:0; }
 .page-heading,.table-heading,h2 { display:flex; align-items:center; gap:12px; }
 .page-heading,.table-heading { justify-content:space-between; }
 .page-heading { margin-bottom:24px; }

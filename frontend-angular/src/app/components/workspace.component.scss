@@ -1,4 +1,4 @@
-.heading { display:flex; justify-content:space-between; align-items:center; gap:var(--qp-layout-gap); margin:4px 0 12px; }
+.heading { display:flex; justify-content:space-between; align-items:center; gap:var(--qp-layout-gap); margin:0 0 var(--qp-layout-gap); }
 mat-progress-bar { margin-bottom:12px; border-radius:4px; }
 mat-card.panel { margin:0 0 16px; background:var(--bg-panel); border:1px solid var(--border-hairline); border-radius:var(--qp-panel-radius); padding:var(--qp-panel-padding); box-shadow:none; }
 h2 { font-size:1.05rem; }
