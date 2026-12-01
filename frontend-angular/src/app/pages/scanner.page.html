@@ -23,6 +23,9 @@
     @if (startupNote(); as note) { <p class="startup-note muted" role="status">{{note}}</p> }
   </div>
   <div class="buttons">
+    @if (startup()?.kiteConnected === false) {
+      <a mat-stroked-button routerLink="/market/kite-connection">Connect Kite</a>
+    }
     <button mat-button (click)="refresh()" [disabled]="refreshing() || !!busy()">{{refreshing() ? 'Refreshing…' : 'Refresh'}}</button>
     <button mat-stroked-button (click)="monitor('stop')" [disabled]="!!busy() || refreshing()">Stop</button>
     <button mat-flat-button (click)="monitor('start')" [disabled]="!!busy() || refreshing() || feed()?.state === 'CONNECTED'">{{busy() === 'start' ? 'Starting…' : 'Start monitor'}}</button>
