@@ -14,6 +14,7 @@ public interface LiveCandleRepository extends JpaRepository<LiveCandleEntity, UU
     List<LiveCandleEntity> findTop100ByOrderByCandleStartDesc();
     List<LiveCandleEntity> findByGeneratedAtAfterOrderByGeneratedAtDesc(OffsetDateTime cutoff);
     Page<LiveCandleEntity> findByGeneratedAtGreaterThanEqualOrderByGeneratedAtDesc(OffsetDateTime cutoff, Pageable pageable);
+    Page<LiveCandleEntity> findBySymbolAndCandleStartOrderByGeneratedAtDesc(String symbol, OffsetDateTime candleStart, Pageable pageable);
     List<LiveCandleEntity> findByGeneratedAtAfterAndEvaluationTypeInOrderByGeneratedAtDesc(OffsetDateTime cutoff, Collection<String> evaluationTypes);
     Page<LiveCandleEntity> findByGeneratedAtGreaterThanEqualAndEvaluationTypeInOrderByGeneratedAtDesc(OffsetDateTime cutoff, Collection<String> evaluationTypes, Pageable pageable);
 }

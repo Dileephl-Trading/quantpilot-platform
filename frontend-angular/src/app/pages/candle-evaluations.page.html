@@ -1,0 +1,31 @@
+<qp-signal-history-nav />
+<header class="heading">
+  <h1>Candle evaluations</h1>
+  <button mat-stroked-button [disabled]="refreshing()" (click)="refresh()">Refresh</button>
+</header>
+@if (filter(); as selected) {
+  <div class="heading filter">
+    <span>{{selected.symbol}} · {{selected.candleStart | date:'dd MMM HH:mm':'+0530'}} IST</span>
+    <a mat-button routerLink="/signals/candles">Show all candles</a>
+  </div>
+}
+@if (error()) { <p role="alert">{{error()}}</p> }
+<section class="panel" aria-label="Completed candles">
+      <div class="page-content" tabindex="0" role="region" aria-label="Completed candle results">
+      @if (candles(); as page) {
+        @if (page.items.length) {
+          <div class="table-wrap"><table class="data-table record-table">
+            <thead><tr><th scope="col">Symbol / IST</th><th scope="col" class="number">Open</th><th scope="col" class="number">High</th><th scope="col" class="number">Low</th><th scope="col" class="number">Close</th><th scope="col" class="number">Volume</th><th scope="col">Evaluation</th></tr></thead>
+            <tbody>@for (row of page.items; track row.instrumentToken + row.candleStart) {
+              <tr><td data-label="Symbol / IST"><strong>{{row.symbol}}</strong><small class="muted">{{row.candleStart | date:'dd MMM HH:mm':'+0530'}}</small></td>
+                <td class="number" data-label="Open">{{row.open | number:'1.2-2'}}</td><td class="number" data-label="High">{{row.high | number:'1.2-2'}}</td><td class="number" data-label="Low">{{row.low | number:'1.2-2'}}</td><td class="number" data-label="Close">{{row.close | number:'1.2-2'}}</td>
+                <td class="number" data-label="Volume">{{row.volume | number}}</td><td data-label="Evaluation"><span class="evaluation-label" [class.watch-short]="row.evaluationType === 'WATCH_SHORT'" [class.watch-long]="row.evaluationType === 'WATCH_LONG'">{{row.evaluationType === 'NO_TRADE' ? 'No setup' : row.evaluationType.replaceAll('_', ' ')}}</span>
+                  @if (filter() && row.reasons) { <small class="muted">{{row.reasons}}</small> }
+                </td></tr>
+            }</tbody>
+          </table></div>
+        } @else { <p class="empty muted">{{filter() ? 'No matching candle available.' : 'No completed candles in this session.'}}</p> }
+      } @else { <p class="empty muted">{{refreshing() ? 'Loading candles…' : 'Candles unavailable.'}}</p> }
+      </div>
+      <mat-paginator class="list-paginator" aria-label="Candle pages" [length]="candles()?.totalElements ?? 0" [pageIndex]="candles()?.page ?? 0" [pageSize]="pageSize" [hidePageSize]="true" [disabled]="refreshing()" (page)="refresh($event.pageIndex)" />
+    </section>

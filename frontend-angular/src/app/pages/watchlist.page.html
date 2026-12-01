@@ -1,0 +1,46 @@
+<header class="heading">
+  <h1>Watchlist</h1>
+  <a mat-stroked-button routerLink="/scanner">Live Monitor</a>
+</header>
+@if (error() || refreshError()) { <p class="feedback error" role="alert">{{error() || refreshError()}} @if (error()) { <button type="button" mat-button (click)="error.set('')">Dismiss</button> }</p> }
+@if (notice()) { <p class="feedback" role="status">{{notice()}}</p> }
+
+<section class="panel watchlist-panel" aria-label="Watchlist symbols">
+  @if (kiteConnected() === false) {
+    <p class="watchlist-hint" role="status">Connect Kite first to search or add symbols. <a mat-button routerLink="/market-data">Connect in Market data</a></p>
+  }
+  <form class="search" (ngSubmit)="search()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Find an NSE instrument</mat-label><input matInput name="search" [(ngModel)]="searchText" placeholder="SBIN or company name"></mat-form-field>
+    <button mat-stroked-button [disabled]="!!busy() || refreshing() || kiteConnected() === false || !searchText.trim()">Search</button>
+  </form>
+  @if (instruments().length) {
+    <div class="search">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Instrument</mat-label><mat-select [(value)]="token">
+        @for (instrument of instruments(); track instrument.instrumentToken) { <mat-option [value]="instrument.instrumentToken">{{instrument.tradingsymbol}} · {{instrument.name || 'NSE'}}</mat-option> }
+      </mat-select></mat-form-field>
+      <button mat-stroked-button (click)="add()" [disabled]="token == null || !!busy() || refreshing() || kiteConnected() === false">Add</button>
+    </div>
+  }
+  <form class="search" (ngSubmit)="addSector()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Sector</mat-label>
+      <mat-select name="watchlistSector" [(ngModel)]="sector">
+        @for (option of sectors; track option[0]) { <mat-option [value]="option[0]">{{option[1]}}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+    <button mat-stroked-button [disabled]="!sector || !!busy() || refreshing() || kiteConnected() === false">{{busy() === 'sector' ? 'Adding…' : 'Add sector'}}</button>
+  </form>
+  <div class="table-wrap page-content" tabindex="0" role="region" aria-label="Watchlist symbols"><table class="data-table watchlist-table">
+    <thead><tr><th scope="col">Symbol</th><th scope="col" class="number">Last price</th><th scope="col" class="watchlist-action">Action</th></tr></thead>
+    <tbody>@for (row of watchlistRows(); track row.instrumentToken) {
+      <tr><td><strong>{{row.symbol}}</strong>
+        @if (row.autoManaged) { <small class="muted">Auto-added</small> }
+      </td><td class="number">{{(feed()?.latestPrices?.[row.instrumentToken] | currency:'INR') ?? '—'}}</td>
+        <td class="watchlist-action"><button mat-button [attr.aria-label]="'Remove ' + row.symbol" [disabled]="!!busy() || refreshing()" (click)="remove(row)">Remove</button></td></tr>
+    } @empty { <tr><td colspan="3" class="muted">{{refreshing() ? 'Loading watchlist…' : 'Add a symbol to your watchlist.'}}</td></tr> }</tbody>
+  </table></div>
+  <mat-paginator class="list-paginator" aria-label="Watchlist symbol pages" [length]="watchlist().length"
+    [pageIndex]="watchlistPageIndex()" [pageSize]="pageSize" [hidePageSize]="true"
+    (page)="watchlistPage.set($event.pageIndex)" />
+</section>
+

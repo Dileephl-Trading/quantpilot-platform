@@ -1,10 +1,11 @@
 import { Component } from '@angular/core';
 import { WorkspaceComponent } from '../components/workspace.component';
+import { SignalHistoryNavComponent } from '../components/signal-history-nav.component';
 import { Workspace } from '../models/workspace';
 
 @Component({
-  imports: [WorkspaceComponent],
-  template: '<qp-workspace [definition]="definition" />'
+  imports: [WorkspaceComponent, SignalHistoryNavComponent],
+  template: '<qp-signal-history-nav /><qp-workspace [definition]="definition" />'
 })
 export class SignalsPage {
   readonly definition: Workspace = {

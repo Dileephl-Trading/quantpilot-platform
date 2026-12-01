@@ -12,6 +12,11 @@ export const navigation = [
     "icon": "scan"
   },
   {
+    "path": "/watchlist",
+    "label": "Watchlist",
+    "icon": "orders"
+  },
+  {
     "path": "/market-data",
     "label": "Market data",
     "icon": "chart"
@@ -51,7 +56,9 @@ export const routes: Routes = [
   { path: '', redirectTo: 'overview', pathMatch: 'full' },
   { path: 'overview', loadComponent: () => import('./pages/overview.page').then(m => m.OverviewPage) },
   { path: 'scanner', loadComponent: () => import('./pages/scanner.page').then(m => m.ScannerPage) },
+  { path: 'watchlist', loadComponent: () => import('./pages/watchlist.page').then(m => m.WatchlistPage) },
   { path: 'market-data', loadComponent: () => import('./pages/market-data.page').then(m => m.MarketDataPage) },
+  { path: 'signals/candles', loadComponent: () => import('./pages/candle-evaluations.page').then(m => m.CandleEvaluationsPage) },
   { path: 'signals', loadComponent: () => import('./pages/signals.page').then(m => m.SignalsPage) },
   { path: 'execution', loadComponent: () => import('./pages/execution.page').then(m => m.ExecutionPage) },
   { path: 'orders', loadComponent: () => import('./pages/orders.page').then(m => m.OrdersPage) },

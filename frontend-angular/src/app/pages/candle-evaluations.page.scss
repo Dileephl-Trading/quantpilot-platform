@@ -1,0 +1,7 @@
+.heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+.filter { color:var(--text-secondary); }
+.data-table small { display:block; }
+.evaluation-label { display:inline-block; border-radius:6px; padding:2px 6px; }
+.watch-short { color:#b42318; background:#fee4e2; }
+.watch-long { color:#067647; background:#dcfae6; }
+.list-paginator { background:transparent; }

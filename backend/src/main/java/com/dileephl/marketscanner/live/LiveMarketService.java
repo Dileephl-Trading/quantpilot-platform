@@ -303,10 +303,17 @@ public class LiveMarketService {
 
     @Transactional(readOnly = true)
     public PagedResponse<LiveCandleView> currentCandlesPage(int page, int pageSize) {
+        return candlesPage(page, pageSize, null, null);
+    }
+
+    public PagedResponse<LiveCandleView> candlesPage(int page, int pageSize, String symbol, OffsetDateTime candleStart) {
         int safePage = Math.max(0, page);
         int safePageSize = Math.max(1, Math.min(pageSize, MAX_PAGE_SIZE));
-        return PagedResponse.from(candleRepository.findByGeneratedAtGreaterThanEqualOrderByGeneratedAtDesc(
-                sessionStart(), PageRequest.of(safePage, safePageSize)), LiveCandleView::from);
+        var request = PageRequest.of(safePage, safePageSize);
+        var candles = symbol != null && candleStart != null
+                ? candleRepository.findBySymbolAndCandleStartOrderByGeneratedAtDesc(symbol, candleStart, request)
+                : candleRepository.findByGeneratedAtGreaterThanEqualOrderByGeneratedAtDesc(sessionStart(), request);
+        return PagedResponse.from(candles, LiveCandleView::from);
     }
 
     @Transactional(readOnly = true)
