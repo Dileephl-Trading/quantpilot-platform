@@ -58,7 +58,7 @@ public class LiveMarketService {
     private static final int MAX_PAGE_SIZE = 50;
     private final Map<Long, String> symbolsByToken = new HashMap<>();
     private final Map<String, List<Candle>> candlesBySymbol = new HashMap<>();
-    private LocalDate manualStopDate;
+    private volatile LocalDate manualStopDate;
     private final ExecutorService executionExecutor = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "quantpilot-live-execution");
         thread.setDaemon(true);
@@ -272,6 +272,8 @@ public class LiveMarketService {
     void shutdownExecutionExecutor() {
         executionExecutor.shutdownNow();
     }
+
+    public boolean isManuallyStoppedToday() { return today().equals(manualStopDate); }
 
     public LiveFeedStatus status() { return liveFeed.status(); }
 

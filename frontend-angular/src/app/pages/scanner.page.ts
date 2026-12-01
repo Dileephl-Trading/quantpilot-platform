@@ -12,6 +12,10 @@ import { ApiService } from '../core/api.service';
 import { IconComponent } from '../components/icon.component';
 import { Candle, LiveFeed, WatchSymbol } from '../models/overview';
 
+interface StartupStatus {
+  enabled: boolean; kiteConnected: boolean; instrumentsSynced: boolean; watchlistPrepared: boolean;
+  marketOpen: boolean; sessionReason: string; manuallyStopped: boolean; blockedStep: string | null;
+}
 interface Feed extends LiveFeed { lastTickAt: string | null; lastError: string | null; }
 interface Setup { symbol: string; candleStart: string; type: string; referencePrice: number; reasons: string; }
 interface Evaluation extends Candle { volume: number; evaluationType: string; }
@@ -30,6 +34,36 @@ export class ScannerPage {
   readonly sectors = [['banking','Banking'], ['it','IT'], ['auto','Auto'], ['energy','Energy'], ['pharma','Pharma'], ['fmcg','FMCG']];
   sector = '';
   readonly feed = signal<Feed | null>(null);
+  readonly startup = signal<StartupStatus | null>(null);
+  readonly startupSteps = computed(() => {
+    const startup = this.startup();
+    const state = this.feed()?.state;
+    return [
+      { id: 'kite', label: 'Kite connected', done: startup?.kiteConnected === true },
+      { id: 'sync', label: 'NSE synced', done: startup?.instrumentsSynced === true },
+      { id: 'watchlist', label: 'Banking added', done: startup?.watchlistPrepared === true },
+      { id: 'monitor', label: 'Monitoring live', done: state === 'CONNECTED' }
+    ];
+  });
+  readonly startupNote = computed(() => {
+    const status = this.startup();
+    if (!status) return 'Startup status unavailable';
+    if (!status.enabled) return 'Kite market data is disabled';
+    if (!status.marketOpen) return status.sessionReason;
+    if (!status.kiteConnected) return 'Connect Kite to start';
+    if (status.manuallyStopped) return 'Stopped manually';
+    switch (status.blockedStep) {
+      case 'sync': return 'Instrument sync failed. Retrying automatically.';
+      case 'watchlist': return 'Banking watchlist setup failed. Retrying automatically.';
+      case 'monitor': return 'Monitor could not start. Retrying automatically.';
+    }
+    switch (this.feed()?.state) {
+      case 'STALE': return 'Waiting for fresh ticks';
+      case 'RECONNECTING': return 'Reconnecting to Kite';
+      case 'CONNECTED': return '';
+      default: return 'Waiting for monitoring to start';
+    }
+  });
   readonly watchlist = signal<WatchSymbol[]>([]);
   readonly signals = signal<Page<Setup> | null>(null);
   readonly candles = signal<Page<Evaluation> | null>(null);
@@ -64,6 +98,7 @@ export class ScannerPage {
       const results = await Promise.allSettled([
         this.checkKite(),
         read<Feed>('status', value => this.feed.set(value)),
+        read<StartupStatus>('startup-status', value => this.startup.set(value)),
         read<WatchSymbol[]>('watchlist', value => this.updateWatchlist(value)),
         read<Page<Setup>>('signals/page?page=' + signalPage + '&pageSize=' + this.pageSize, value => this.signals.set(value)),
         read<Page<Evaluation>>('candles/page?page=' + candlePage + '&pageSize=' + this.pageSize, value => this.candles.set(value))

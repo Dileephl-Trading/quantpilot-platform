@@ -44,3 +44,18 @@ form button { justify-self:start; }
   .watchlist-table th,.watchlist-table td { padding-inline:8px; }
   .watchlist-table .watchlist-action button { padding-inline:8px; }
 }
+
+.startup-progress { flex:0 1 28rem; min-width:0; }
+.startup-steps { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); list-style:none; margin:0; padding:0; }
+.startup-steps li { display:grid; justify-items:center; align-content:start; position:relative; gap:5px; text-align:center; font-size:.73rem; }
+.startup-steps li:not(:last-child)::after { content:""; position:absolute; top:9px; left:50%; width:100%; border-top:1px solid var(--border-strong); }
+.startup-steps li.done:has(+ .done)::after { border-color:var(--accent-primary); }
+.startup-dot { display:grid; place-items:center; width:19px; height:19px; border:1px solid var(--border-strong); border-radius:50%; background:var(--bg-panel); position:relative; z-index:1; line-height:1; }
+.done .startup-dot { border-color:var(--accent-primary); color:var(--accent-primary); }
+.blocked .startup-dot { border-color:var(--status-error); color:var(--status-error); }
+.startup-note { margin:5px 0 0; text-align:center; font-size:.73rem; }
+.startup-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+@media(max-width:1000px) {
+  .monitor { flex-wrap:wrap; }
+  .startup-progress { flex:1 0 100%; order:1; }
+}

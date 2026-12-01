@@ -2,6 +2,7 @@ package com.dileephl.marketscanner.api;
 
 import com.dileephl.marketscanner.integration.marketdata.LiveFeedStatus;
 import com.dileephl.marketscanner.live.LiveMarketService;
+import com.dileephl.marketscanner.live.LiveMarketAutomationSupervisor;
 import com.dileephl.marketscanner.live.LiveSignalView;
 import com.dileephl.marketscanner.live.LiveCandleView;
 import com.dileephl.marketscanner.live.LiveWatchlistView;
@@ -26,8 +27,11 @@ import java.util.Map;
 public class LiveMarketController {
 
     private final LiveMarketService liveMarketService;
-    public LiveMarketController(LiveMarketService liveMarketService) {
+    private final LiveMarketAutomationSupervisor supervisor;
+
+    public LiveMarketController(LiveMarketService liveMarketService, LiveMarketAutomationSupervisor supervisor) {
         this.liveMarketService = liveMarketService;
+        this.supervisor = supervisor;
     }
 
     @PostMapping("/watchlist")
@@ -60,6 +64,11 @@ public class LiveMarketController {
 
     @GetMapping("/status") public ResponseEntity<LiveFeedStatus> status() {
         return ResponseEntity.ok(liveMarketService.status());
+    }
+
+    @GetMapping("/startup-status")
+    public LiveMarketAutomationSupervisor.StartupStatus startupStatus() {
+        return supervisor.startupStatus();
     }
 
     @GetMapping("/signals") public ResponseEntity<List<LiveSignalView>> signals(

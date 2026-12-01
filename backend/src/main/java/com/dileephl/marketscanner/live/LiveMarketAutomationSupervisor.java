@@ -29,8 +29,9 @@ public class LiveMarketAutomationSupervisor {
     private final MarketInstrumentService instruments;
     private String lastFailure;
     private LocalDate lastStartedDate;
-    private LocalDate defaultsPreparedDate;
-    private LocalDate instrumentsSyncedDate;
+    private volatile LocalDate defaultsPreparedDate;
+    private volatile LocalDate instrumentsSyncedDate;
+    private volatile String blockedStep;
     private LocalDate watchlistClearedDate;
 
     public LiveMarketAutomationSupervisor(LiveMarketService liveMarket, KiteConnectProperties kite,
@@ -51,6 +52,7 @@ public class LiveMarketAutomationSupervisor {
 
         LiveFeedStatus status = liveMarket.status();
         if (!sessions.isOpenNow()) {
+            blockedStep = null;
             int disabled = liveMarket.endSession();
             if (!today().equals(watchlistClearedDate)) {
                 watchlistClearedDate = today();
@@ -67,6 +69,7 @@ public class LiveMarketAutomationSupervisor {
             return;
         }
         if (!auth.hasCurrentAccessToken()) {
+            blockedStep = null;
             if (!"STOPPED".equalsIgnoreCase(status.state())) {
                 liveMarket.stopForSessionBoundary();
                 audit.record("LIVE_MONITOR_STOPPED_KITE_SESSION", "LIVE_MONITOR", "GLOBAL",
@@ -78,10 +81,12 @@ public class LiveMarketAutomationSupervisor {
             try {
                 InstrumentSyncResult synced = instruments.syncNseCashEquities();
                 instrumentsSyncedDate = today();
+                blockedStep = null;
                 lastFailure = null;
                 audit.record("LIVE_NSE_SYMBOLS_AUTO_SYNCED", "LIVE_MONITOR", "GLOBAL",
                         "Synced " + synced.savedInstruments() + " NSE cash instruments for the current Kite session");
             } catch (RuntimeException error) {
+                blockedStep = "sync";
                 String reason = error.getMessage() == null ? "unknown NSE instrument sync failure" : error.getMessage();
                 if (!reason.equals(lastFailure)) {
                     lastFailure = reason;
@@ -94,10 +99,12 @@ public class LiveMarketAutomationSupervisor {
             try {
                 List<LiveWatchlistView> prepared = liveMarket.ensureDefaultBankNifty();
                 defaultsPreparedDate = today();
+                blockedStep = null;
                 watchlistClearedDate = null;
                 audit.record("LIVE_DEFAULT_WATCHLIST_PREPARED", "LIVE_MONITOR", "GLOBAL",
                         "Prepared the default banking watchlist with " + prepared.size() + " enabled symbols");
             } catch (RuntimeException error) {
+                blockedStep = "watchlist";
                 String reason = error.getMessage() == null ? "unknown default watchlist failure" : error.getMessage();
                 if (!reason.equals(lastFailure)) {
                     lastFailure = reason;
@@ -110,6 +117,7 @@ public class LiveMarketAutomationSupervisor {
                 && "STOPPED".equalsIgnoreCase(status.state())) {
             try {
                 LiveFeedStatus started = liveMarket.startAutomatically();
+                blockedStep = null;
                 if (!"STOPPED".equalsIgnoreCase(started.state()) && !today().equals(lastStartedDate)) {
                     lastStartedDate = today();
                     lastFailure = null;
@@ -117,6 +125,7 @@ public class LiveMarketAutomationSupervisor {
                             "Started from the server scheduler after a valid Kite session was available");
                 }
             } catch (RuntimeException error) {
+                blockedStep = "monitor";
                 String reason = error.getMessage() == null ? "unknown monitor start failure" : error.getMessage();
                 if (!reason.equals(lastFailure)) {
                     lastFailure = reason;
@@ -125,6 +134,18 @@ public class LiveMarketAutomationSupervisor {
             }
         }
     }
+
+    public StartupStatus startupStatus() {
+        LocalDate date = today();
+        var session = sessions.status();
+        return new StartupStatus(kite.isMarketDataEnabled(), auth.hasCurrentAccessToken(),
+                date.equals(instrumentsSyncedDate), date.equals(defaultsPreparedDate),
+                session.open(), session.reason(), liveMarket.isManuallyStoppedToday(), blockedStep);
+    }
+
+    public record StartupStatus(boolean enabled, boolean kiteConnected, boolean instrumentsSynced,
+                                boolean watchlistPrepared, boolean marketOpen, String sessionReason,
+                                boolean manuallyStopped, String blockedStep) { }
 
     private LocalDate today() {
         return java.time.ZonedDateTime.now(INDIA).toLocalDate();
