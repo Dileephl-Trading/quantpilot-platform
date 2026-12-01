@@ -23,6 +23,7 @@ interface Page<T> { items: T[]; totalElements: number; page: number; }
 interface Instrument { instrumentToken: number; tradingsymbol: string; name: string; }
 
 @Component({
+  selector: 'qp-live-monitor',
   imports: [CurrencyPipe, DatePipe, DecimalPipe, FormsModule, RouterLink, MatButtonModule, MatFormFieldModule,
     MatInputModule, MatPaginatorModule, MatSelectModule, IconComponent],
   templateUrl: './scanner.page.html',
@@ -73,6 +74,12 @@ export class ScannerPage {
   readonly error = timedFeedback('', ERROR_MS);
   readonly refreshError = signal('');
   readonly notice = timedFeedback('', SUCCESS_MS);
+  readonly monitorPanels = [
+    { id: 'watchlist', label: 'Watchlist' },
+    { id: 'setups', label: 'Trade setups' },
+    { id: 'candles', label: 'Candles' }
+  ] as const;
+  readonly activePanel = signal<(typeof this.monitorPanels)[number]['id']>('watchlist');
   readonly pageSize = 10;
   readonly watchlistPage = signal(0);
   readonly watchlistPageIndex = computed(() => Math.min(this.watchlistPage(),

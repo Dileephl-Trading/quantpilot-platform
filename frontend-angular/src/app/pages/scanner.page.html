@@ -28,8 +28,14 @@
   </div>
 </section>
 
+<div class="mobile-panels" role="group" aria-label="Live Monitor sections">
+  @for (panel of monitorPanels; track panel.id) {
+    <button type="button" mat-button [attr.aria-pressed]="activePanel() === panel.id"
+      [attr.aria-controls]="panel.id + '-panel'" (click)="activePanel.set(panel.id)">{{panel.label}}</button>
+  }
+</div>
 <div class="scanner-grid">
-    <section class="panel list-panel watchlist-panel">
+    <section id="watchlist-panel" class="panel list-panel watchlist-panel" [class.mobile-active]="activePanel() === 'watchlist'">
       <h2><qp-icon name="orders" /> Watchlist</h2>
       @if (kiteConnected() === false) {
         <p class="watchlist-hint" role="status">Connect Kite first to search or add symbols. <a mat-button routerLink="/market-data">Connect in Market data</a></p>
@@ -67,7 +73,7 @@
         (page)="watchlistPage.set($event.pageIndex)" />
     </section>
 
-    <section class="panel list-panel setups-panel">
+    <section id="setups-panel" class="panel list-panel setups-panel" [class.mobile-active]="activePanel() === 'setups'">
       <h2><qp-icon name="trend" /> Trade setups</h2>
       <div class="page-content" tabindex="0" role="region" aria-label="Trade setup results">
       @if (signals(); as page) {
@@ -82,7 +88,7 @@
       </div>
       <mat-paginator class="list-paginator" aria-label="Trade setup pages" [length]="signals()?.totalElements ?? 0" [pageIndex]="signals()?.page ?? 0" [pageSize]="pageSize" [hidePageSize]="true" [disabled]="refreshing() || !!busy()" (page)="refresh($event.pageIndex)" />
     </section>
-    <section class="panel list-panel candles-panel">
+    <section id="candles-panel" class="panel list-panel candles-panel" [class.mobile-active]="activePanel() === 'candles'">
       <h2><qp-icon name="chart" /> Completed candles</h2>
       <div class="page-content" tabindex="0" role="region" aria-label="Completed candle results">
       @if (candles(); as page) {

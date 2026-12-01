@@ -56,3 +56,25 @@ mat-form-field .mat-mdc-text-field-wrapper {
   .record-table tbody td[data-label]::before { content:attr(data-label); grid-row:1 / span 2; font-size:.78rem; color:var(--text-secondary); }
   .record-table tbody td[data-label] > * { grid-column:2; justify-self:start; }
 }
+
+/* Live Monitor owns its scroll regions. Other routes use the normal document layout. */
+qp-shell:has(> .workspace > qp-live-monitor) {
+  display:flex;
+  flex-direction:column;
+  height:100dvh;
+  overflow:hidden;
+}
+qp-shell > .workspace:has(> qp-live-monitor) {
+  display:flex;
+  flex-direction:column;
+  flex:1;
+  min-height:0;
+  width:100%;
+  padding-top:clamp(8px,2vh,24px);
+  padding-bottom:12px;
+}
+@media(max-width:920px) {
+  qp-shell > .workspace:has(> qp-live-monitor) {
+    padding-bottom:calc(66px + env(safe-area-inset-bottom));
+  }
+}
