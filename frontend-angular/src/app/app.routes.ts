@@ -14,7 +14,7 @@ export const navigation = [
 ];
 
 const forwardTo = (path: string): RedirectFunction => ({ queryParams, fragment }) =>
-  inject(Router).createUrlTree([path], { queryParams, fragment });
+  inject(Router).createUrlTree([path], { queryParams, fragment: fragment ?? undefined });
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: ({ fragment }) => {
