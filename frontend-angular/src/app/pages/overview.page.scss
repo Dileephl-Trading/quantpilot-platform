@@ -1,14 +1,14 @@
 .page-heading,.section-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.page-heading { margin-bottom:18px; }
+.page-heading { margin-bottom:var(--qp-layout-gap); }
 .page-heading p,.feed { margin:6px 0 0; }
 .section-heading { margin-bottom:10px; }
 .section-heading h2 { margin:0; }
-.metrics { display:grid; gap:16px; }
-.metrics { grid-template-columns:repeat(3,minmax(0,1fr)); margin-bottom:16px; }
-.stack { display:grid; align-content:start; gap:16px; min-width:0; }
-.metric { display:flex; flex-direction:row; align-items:center; gap:14px; }
-.metric-icon { display:grid; place-items:center; width:42px; height:42px; border-radius:12px; background:var(--accent-subtle); color:var(--accent-primary); font-size:1.25rem; flex:none; }
-.metric strong { display:block; font-size:clamp(1.1rem,2vw,1.65rem); }
+.metrics { display:grid; gap:var(--qp-layout-gap); }
+.metrics { grid-template-columns:repeat(3,minmax(0,1fr)); margin-bottom:var(--qp-layout-gap); }
+.stack { display:grid; align-content:start; gap:var(--qp-layout-gap); min-width:0; }
+.metric { display:flex; flex-direction:row; align-items:center; gap:var(--qp-layout-gap); }
+.metric-icon { display:grid; place-items:center; width:36px; height:36px; border-radius:12px; background:var(--accent-subtle); color:var(--accent-primary); font-size:1.25rem; flex:none; }
+.metric strong { display:block; font-size:clamp(1.1rem,2vw,1.45rem); }
 .side { padding:3px 8px; border-radius:6px; background:var(--market-up-subtle); color:var(--market-up); font-size:.78rem; font-weight:700; }
 .side.sell { background:var(--market-down-subtle); color:var(--market-down); }
 .order-status { display:inline-flex; align-items:center; gap:6px; }
@@ -18,7 +18,7 @@ dd { margin:0; font-variant-numeric:tabular-nums; }
 @media (max-width:575px) { .metrics { grid-template-columns:1fr; } }
 
 @media(max-width:600px) {
-  .panel { padding:14px; }
+  .panel { padding:var(--qp-panel-padding); }
   .heading,.page-heading,.section-heading { flex-wrap:wrap; }
 }
 @media(max-width:575px) { .metrics { gap:8px; } .metric strong { font-size:1.1rem; } }

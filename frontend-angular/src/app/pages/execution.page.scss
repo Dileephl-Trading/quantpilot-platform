@@ -2,13 +2,13 @@
 .heading,.status,h2,.buttons { display:flex; align-items:center; gap:12px; }
 .heading { justify-content:space-between; margin-bottom:22px; }
 .heading p { margin:6px 0 0; }
-.status { flex-wrap:wrap; margin-bottom:16px; }
+.status { flex-wrap:wrap; margin-bottom:var(--qp-layout-gap); }
 .status h2 { margin:0; }
 .status button { margin-left:auto; }
 h2 { font-size:1.1rem; }
 h2 qp-icon { color:var(--accent-primary); }
-.panel { padding:20px; }
-.execution-grid,.stack,.fields,form { display:grid; gap:16px; }
+.panel { padding:var(--qp-panel-padding); }
+.execution-grid,.stack,.fields,form { display:grid; gap:var(--qp-layout-gap); }
 .execution-grid { grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); align-items:start; }
 .fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
 mat-form-field { width:100%; min-width:0; }
@@ -25,6 +25,6 @@ ul { padding-inline-start:20px; }
 @media(max-width:430px) { .fields { grid-template-columns:1fr; } .heading { flex-wrap:wrap; } }
 
 @media(max-width:600px) {
-  .panel { padding:14px; }
+  .panel { padding:var(--qp-panel-padding); }
   .heading,.page-heading,.section-heading { flex-wrap:wrap; }
 }

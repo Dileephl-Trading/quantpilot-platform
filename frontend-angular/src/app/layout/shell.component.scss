@@ -1,4 +1,4 @@
-.toolbar { display:flex; align-items:center; gap:16px; padding:10px clamp(16px,3vw,44px); background:var(--bg-panel); border-bottom:1px solid var(--border-hairline); }
+.toolbar { display:flex; align-items:center; gap:var(--qp-layout-gap); padding:8px clamp(16px,3vw,36px); background:var(--bg-panel); border-bottom:1px solid var(--border-hairline); }
 .brand { display:flex; flex:none; align-items:center; gap:8px; color:var(--text-primary); font-size:1.3rem; font-weight:800; text-decoration:none; }
 .brand qp-icon { color:var(--accent-primary); }
 nav { display:flex; flex:1; gap:4px; overflow-x:auto; scrollbar-width:thin; min-width:0; }
@@ -6,9 +6,9 @@ nav { display:flex; flex:1; gap:4px; overflow-x:auto; scrollbar-width:thin; min-
 nav a { flex:none; }
 nav qp-icon, button qp-icon { margin-right:6px; }
 .selected { background:var(--accent-primary); color:var(--text-inverse) !important; }
-.workspace { max-width:1760px; margin:auto; padding:24px clamp(16px,3vw,44px) 40px; }
+.workspace { max-width:1760px; margin:auto; padding:16px clamp(16px,3vw,36px) 24px; }
 .login { min-height:100vh; display:grid; place-items:center; padding:16px; }
-.login form { display:grid; gap:14px; width:min(360px,100%); }
+.login form { display:grid; gap:var(--qp-layout-gap); width:min(360px,100%); }
 .mobile-nav { display:none; }
 .menu-active { color:var(--accent-primary); background:var(--accent-subtle); }
 @media (max-width:920px) {

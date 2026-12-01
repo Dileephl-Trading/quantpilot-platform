@@ -3,7 +3,7 @@
 .page-heading,.table-heading { justify-content:space-between; }
 .page-heading { margin-bottom:24px; }
 .page-heading p { margin:6px 0 0; }
-.table-heading { padding:8px 4px 18px; }
+.table-heading { padding:4px 4px 12px; }
 h2 { margin:0; font-size:1.1rem; }
 h2 qp-icon { color:var(--accent-primary); }
 .table-wrap { border:1px solid var(--border-hairline); border-radius:12px; }
@@ -23,6 +23,6 @@ details p { margin:8px 0 0; white-space:pre-wrap; }
 .notice { background:var(--market-down-subtle); padding:12px 16px; border-radius:10px; }
 
 @media(max-width:600px) {
-  .panel { padding:14px; }
+  .panel { padding:var(--qp-panel-padding); }
   .heading,.page-heading,.section-heading { flex-wrap:wrap; }
 }

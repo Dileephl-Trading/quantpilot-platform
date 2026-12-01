@@ -1,22 +1,22 @@
-.page-heading,.section-heading,.connection { display:flex; align-items:center; gap:14px; }
+.page-heading,.section-heading,.connection { display:flex; align-items:center; gap:var(--qp-layout-gap); }
 .page-heading { margin-bottom:22px; }
-.section-heading { justify-content:space-between; margin-bottom:18px; }
+.section-heading { justify-content:space-between; margin-bottom:var(--qp-layout-gap); }
 h2 { margin:0; font-size:1.15rem; letter-spacing:-.018em; }
-.connection { flex-wrap:wrap; margin-bottom:20px; padding:16px 20px; }
-.connection-icon { display:grid; place-items:center; width:42px; height:42px; border-radius:10px; background:var(--accent-subtle); color:var(--accent-primary); font-size:1.3rem; }
+.connection { flex-wrap:wrap; margin-bottom:var(--qp-layout-gap); padding:var(--qp-panel-padding); }
+.connection-icon { display:grid; place-items:center; width:36px; height:36px; border-radius:10px; background:var(--accent-subtle); color:var(--accent-primary); font-size:1.3rem; }
 .connect { margin-left:auto; }
 .badge { padding:4px 9px; border-radius:20px; color:#824400; background:#fff0d4; font-size:.8rem; font-weight:650; }
 .badge.connected { color:var(--accent-primary); background:var(--accent-subtle); }
 .badge.neutral { color:var(--text-secondary); background:var(--bg-panel-elevated); }
-.market-grid { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); gap:20px; align-items:stretch; }
-.market-grid > .panel,.results { padding:22px; }
-.filters,.dates { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:14px; }
-.filters { margin-bottom:18px; }
+.market-grid { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); gap:var(--qp-layout-gap); align-items:stretch; }
+.market-grid > .panel,.results { padding:var(--qp-panel-padding); }
+.filters,.dates { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:var(--qp-layout-gap); }
+.filters { margin-bottom:var(--qp-layout-gap); }
 .dates { grid-template-columns:repeat(2,minmax(0,1fr)); }
-form { display:grid; gap:14px; margin-top:18px; }
+form { display:grid; gap:var(--qp-layout-gap); margin-top:18px; }
 mat-form-field { width:100%; min-width:0; }
 button[mat-flat-button],button[mat-stroked-button] { border-radius:9px; }
-form button { min-height:44px; }
+
 .instruments { isolation:isolate; max-height:440px; border:1px solid var(--border-hairline); border-radius:10px; }
 .instruments thead { position:sticky; top:0; z-index:2; }
 .instruments thead th { background:var(--bg-panel-elevated); }
@@ -28,7 +28,7 @@ tr.selected { background:var(--accent-subtle); }
 .hint { padding-top:14px; margin:16px 0 0; border-top:1px solid var(--border-hairline); text-align:center; }
 .feedback { padding:12px 16px; background:var(--market-down-subtle); border-radius:9px; }
 .results { margin-top:20px; }
-.results h2 { margin-bottom:14px; }
+.results h2 { margin-bottom:var(--qp-layout-gap); }
 @media(max-width:1050px) { .dates { grid-template-columns:1fr; } }
 @media(max-width:850px) { .market-grid { grid-template-columns:1fr; } }
 @media(max-width:460px) { .filters { grid-template-columns:1fr; } .connect { margin-left:0; } .section-heading { flex-wrap:wrap; } }
@@ -37,14 +37,14 @@ tr.selected { background:var(--accent-subtle); }
 @media(max-width:600px) { .filters { grid-template-columns:1fr; } }
 
 @media(max-width:600px) {
-  .panel { padding:14px; }
+  .panel { padding:var(--qp-panel-padding); }
   .heading,.page-heading,.section-heading { flex-wrap:wrap; }
 }
-@media(max-width:600px) { .market-grid > .panel,.results { padding:14px; } .instruments { max-height:320px; } }
+@media(max-width:600px) { .market-grid > .panel,.results { padding:var(--qp-panel-padding); } .instruments { max-height:320px; } }
 
 .scanner-link,.instrument-pagination,.link-actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
 .scanner-link,.instrument-pagination { justify-content:space-between; }
-.scanner-link { margin-bottom:20px; }
+.scanner-link { margin-bottom:var(--qp-layout-gap); }
 .scanner-link p { margin:5px 0 0; }
 .scanner-link qp-icon { color:var(--accent-primary); }
 .scanner-notice { padding:12px 16px; border-radius:10px; color:var(--accent-primary); background:var(--accent-subtle); }
