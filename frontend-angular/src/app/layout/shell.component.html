@@ -1,12 +1,12 @@
 @if (loading() || !api.authenticated()) {
   <main class="login">
     <div class="login-card">
-      <div class="login-brand">
-        <div class="login-wordmark"><span class="login-mark"><qp-icon name="trend" /></span> QuantPilot</div>
-        <p>Market monitoring and trading</p>
+      <div class="login-wordmark">
+        <img src="/favicon.svg" alt="" width="52" height="52">
+        <span>QuantPilot</span>
       </div>
       @if (loading()) {
-        <div class="login-form" role="status">Checking session…</div>
+        <div class="login-status muted" role="status">Checking session…</div>
       } @else {
         <form class="login-form" #credentials="ngForm" (ngSubmit)="credentials.valid && !busy() && login()">
           <header>
