@@ -4,12 +4,11 @@ import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { IconComponent } from '../components/icon.component';
-import { CandleChartComponent } from '../components/candle-chart.component';
 import { ApiService } from '../core/api.service';
-import { Candle, LiveFeed, Order, PaperSummary, TradingProfile, WatchSymbol } from '../models/overview';
+import { LiveFeed, Order, PaperSummary, TradingProfile } from '../models/overview';
 
 @Component({
-  imports: [CurrencyPipe, DatePipe, DecimalPipe, RouterLink, MatButtonModule, MatCardModule, IconComponent, CandleChartComponent],
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, RouterLink, MatButtonModule, MatCardModule, IconComponent],
   templateUrl: './overview.page.html',
   styleUrl: './overview.page.scss'
 })
@@ -18,14 +17,10 @@ export class OverviewPage {
   readonly profile = signal<TradingProfile | null>(null);
   readonly summary = signal<PaperSummary | null>(null);
   readonly feed = signal<LiveFeed | null>(null);
-  readonly watchlist = signal<WatchSymbol[]>([]);
   readonly orders = signal<Order[]>([]);
-  readonly candles = signal<Candle[]>([]);
-  readonly selectedToken = signal<number | null>(null);
+  readonly ordersLoaded = signal(false);
   readonly errors = signal<string[]>([]);
   readonly loading = signal(false);
-  readonly selected = computed(() => this.watchlist().find(row => row.instrumentToken === this.selectedToken()));
-  readonly selectedCandles = computed(() => this.candles().filter(c => c.instrumentToken === this.selectedToken()));
   readonly metrics = computed(() => [
     { label: 'Capital', icon: 'wallet', value: this.profile()?.allocatedCapital },
     { label: 'Risk per trade', icon: 'shield', value: this.profile()?.maxLossPerTrade },
@@ -53,15 +48,17 @@ export class OverviewPage {
     };
     try {
       await Promise.all([
-        load<TradingProfile>('profile', 'trading profile', data => this.profile.set(data)),
-        load<PaperSummary>('paper-trades/summary', 'paper journal', data => this.summary.set(data)),
         load<LiveFeed>('live-market/status', 'market feed', data => this.feed.set(data)),
-        load<WatchSymbol[]>('live-market/watchlist', 'watchlist', data => {
-          this.watchlist.set(data);
-          if (!this.selected()) this.selectedToken.set(data[0]?.instrumentToken ?? null);
+        load<{ items: Order[] }>('execution/orders/history/page?days=7&page=0&pageSize=5', 'orders', data => {
+          this.orders.set(data.items);
+          this.ordersLoaded.set(true);
         }),
-        load<{ items: Order[] }>('execution/orders/history/page?days=7&page=0&pageSize=5', 'orders', data => this.orders.set(data.items)),
-        load<Candle[]>('live-market/candles', 'candles', data => this.candles.set(data))
+        (async () => {
+          await load<TradingProfile>('profile', 'trading profile', data => this.profile.set(data));
+          if (!this.disposed && this.profile()?.mode === 'PAPER') {
+            await load<PaperSummary>('paper-trades/summary', 'paper journal', data => this.summary.set(data));
+          }
+        })()
       ]);
     } finally {
       if (!this.disposed) {
