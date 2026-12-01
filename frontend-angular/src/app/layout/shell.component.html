@@ -1,14 +1,40 @@
-@if (loading()) {
-  <main class="login">Checking session…</main>
-} @else if (!api.authenticated()) {
+@if (loading() || !api.authenticated()) {
   <main class="login">
-    <form class="panel" (ngSubmit)="login()">
-      <h1>QuantPilot</h1>
-      <mat-form-field appearance="outline"><mat-label>Username</mat-label><input matInput name="username" [(ngModel)]="username" autocomplete="username" required></mat-form-field>
-      <mat-form-field appearance="outline"><mat-label>Password</mat-label><input matInput type="password" name="password" [(ngModel)]="password" autocomplete="current-password" required></mat-form-field>
-      @if (error()) { <p role="alert">{{error()}} <button type="button" mat-button (click)="error.set('')">Dismiss</button></p> }
-      <button mat-flat-button [disabled]="busy() || !username || !password">Sign in</button>
-    </form>
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="login-wordmark"><span class="login-mark"><qp-icon name="trend" /></span> QuantPilot</div>
+        <p>Market monitoring and trading</p>
+      </div>
+      @if (loading()) {
+        <div class="login-form" role="status">Checking session…</div>
+      } @else {
+        <form class="login-form" #credentials="ngForm" (ngSubmit)="credentials.valid && !busy() && login()">
+          <header>
+            <h1>Sign in</h1>
+            <p class="muted">Use your QuantPilot credentials to open your workspace.</p>
+          </header>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Username</mat-label>
+            <input matInput name="username" [(ngModel)]="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Password</mat-label>
+            <input matInput [type]="passwordVisible() ? 'text' : 'password'" name="password" [(ngModel)]="password" autocomplete="current-password" required>
+            <button type="button" mat-button matSuffix class="password-toggle"
+              [attr.aria-label]="passwordVisible() ? 'Hide password' : 'Show password'"
+              (click)="passwordVisible.set(!passwordVisible())">{{passwordVisible() ? 'Hide' : 'Show'}}</button>
+          </mat-form-field>
+          @if (error()) {
+            <div class="login-error" role="alert">
+              <span>{{error()}}</span><button type="button" mat-button (click)="error.set('')">Dismiss</button>
+            </div>
+          }
+          <button type="submit" mat-flat-button class="login-submit" [disabled]="busy() || credentials.invalid">
+            {{busy() ? 'Signing in…' : 'Sign in'}}
+          </button>
+        </form>
+      }
+    </div>
   </main>
 } @else {
   <header class="toolbar">

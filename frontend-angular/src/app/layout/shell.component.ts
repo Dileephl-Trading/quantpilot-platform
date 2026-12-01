@@ -26,6 +26,7 @@ export class ShellComponent {
   readonly error = timedFeedback('', ERROR_MS);
   username = '';
   password = '';
+  readonly passwordVisible = signal(false);
   constructor() {
     document.documentElement.dataset['theme'] = 'aurora';
     void this.restore();
@@ -41,7 +42,7 @@ export class ShellComponent {
       await this.api.request('auth/login', 'POST', { username: this.username, password: this.password });
       this.api.authenticated.set(true);
     } catch (error) { this.error.set(String(error instanceof Error ? error.message : error)); }
-    finally { this.password = ''; this.busy.set(false); }
+    finally { this.password = ''; this.passwordVisible.set(false); this.busy.set(false); }
   }
   async logout() {
     try { await this.api.request('auth/logout', 'POST'); this.api.authenticated.set(false); }
