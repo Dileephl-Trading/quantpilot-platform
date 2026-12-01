@@ -1,3 +1,4 @@
+import { ConfirmationService } from '../core/confirmation.service';
 import { timedFeedback, ERROR_MS, SUCCESS_MS } from '../core/feedback';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
@@ -26,6 +27,7 @@ type Action = { trade: Trade; type: 'fill' | 'close' | 'replay' };
 })
 export class JournalPage {
   private readonly api = inject(ApiService);
+  private readonly confirmation = inject(ConfirmationService);
   readonly trades = signal<Trade[]>([]);
   readonly summary = signal<Summary | null>(null);
   readonly busy = signal(false);
@@ -76,8 +78,12 @@ export class JournalPage {
     return this.mutate(action.trade, action.type, body);
   }
 
-  cancel(trade: Trade) {
-    if (window.confirm('Cancel this paper trade intent for ' + trade.symbol + '?')) return this.mutate(trade, 'cancel');
+  async cancel(trade: Trade) {
+    if (this.busy()) return;
+    if (await this.confirmation.confirm({
+      title: 'Cancel paper trade intent', message: `Cancel the paper trade intent for ${trade.symbol}?`,
+      confirmLabel: 'Cancel intent'
+    })) return this.mutate(trade, 'cancel');
   }
 
   private mutate(trade: Trade, type: 'fill' | 'close' | 'cancel', body?: unknown) {

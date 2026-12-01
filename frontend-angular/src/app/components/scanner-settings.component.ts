@@ -1,3 +1,4 @@
+import { ConfirmationService } from '../core/confirmation.service';
 import { timedFeedback, ERROR_MS, SUCCESS_MS } from '../core/feedback';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -22,7 +23,9 @@ interface Config {
 })
 export class ScannerSettingsComponent {
   private readonly api = inject(ApiService);
+  private readonly confirmation = inject(ConfirmationService);
   readonly config = signal<Config | null>(null);
+  readonly draft = signal<Config | null>(null);
   readonly busy = signal(false);
   readonly configError = signal('');
   readonly saveError = timedFeedback('', ERROR_MS);
@@ -39,8 +42,26 @@ export class ScannerSettingsComponent {
     catch (error) { this.configError.set(this.message(error)); }
   }
 
+  edit(config: Config) {
+    this.saveError.set('');
+    this.saved.set(false);
+    this.draft.set({ ...config });
+  }
+
+  cancelEdit() {
+    this.saveError.set('');
+    this.draft.set(null);
+  }
+
+  intervalLabel(interval: string) {
+    return this.intervals.find(option => option[0] === interval)?.[1] ?? interval;
+  }
+
   async save(config: Config) {
-    if (this.busy()) return;
+    if (this.busy() || !await this.confirmation.confirm({
+      title: 'Save scanner settings', message: 'Apply these changes to scanner evaluation?',
+      confirmLabel: 'Save settings'
+    })) return;
     this.busy.set(true);
     this.saveError.set('');
     this.saved.set(false);
@@ -48,6 +69,7 @@ export class ScannerSettingsComponent {
       const { enabled, candleInterval, openingRangeCandles, volumeLookback, volumeMultiplier, minimumCandles } = config;
       this.config.set(await this.api.request<Config>('scanner/config', 'PUT',
         { enabled, candleInterval, openingRangeCandles, volumeLookback, volumeMultiplier, minimumCandles }));
+      this.draft.set(null);
       this.saved.set(true);
     } catch (error) { this.saveError.set(this.message(error)); }
     finally { this.busy.set(false); }

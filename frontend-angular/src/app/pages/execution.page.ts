@@ -1,3 +1,4 @@
+import { ConfirmationService } from '../core/confirmation.service';
 import { timedFeedback, SUCCESS_MS } from '../core/feedback';
 import { CurrencyPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
@@ -20,6 +21,7 @@ interface Preview { allowed: boolean; maxAllowedQuantity: number; proposedRisk: 
 })
 export class ExecutionPage {
   private readonly api = inject(ApiService);
+  private readonly confirmation = inject(ConfirmationService);
   readonly automationView = inject(ActivatedRoute).snapshot.data['automation'] === true;
   readonly status = signal<Automation | null>(null);
   readonly preview = signal<Preview | null>(null);
@@ -54,10 +56,13 @@ export class ExecutionPage {
     });
   }
 
-  submit() {
+  async submit() {
     const order = { ...this.ticket, symbol: this.ticket.symbol.trim().toUpperCase(),
       triggerPrice: this.needsTrigger ? this.ticket.triggerPrice : null };
-    if (!window.confirm('Submit live ' + order.side + ' order for ' + order.quantity + ' ' + order.symbol + ' to Kite?')) return;
+    if (this.action() || !await this.confirmation.confirm({
+      title: 'Submit live order', message: `Send a live ${order.side} order for ${order.quantity} ${order.symbol} to Kite?`,
+      confirmLabel: 'Submit live order'
+    })) return;
     return this.run('submit', async () => {
       const [profile, broker] = await Promise.all([
         this.api.request<{ mode: string; killSwitchEnabled: boolean }>('profile'),
@@ -76,9 +81,12 @@ export class ExecutionPage {
     });
   }
 
-  cancel() {
+  async cancel() {
     const orderId = this.cancelId.trim();
-    if (!orderId || !window.confirm('Request cancellation of broker order ' + orderId + '?')) return;
+    if (!orderId || this.action() || !await this.confirmation.confirm({
+      title: 'Cancel broker order', message: `Request cancellation of broker order ${orderId}?`,
+      confirmLabel: 'Request cancellation'
+    })) return;
     return this.run('cancel', async () => {
       await this.api.request('execution/orders/' + encodeURIComponent(orderId), 'DELETE');
       this.cancelId = '';

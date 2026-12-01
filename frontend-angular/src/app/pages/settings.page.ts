@@ -1,3 +1,4 @@
+import { ConfirmationService } from '../core/confirmation.service';
 import { timedFeedback, ERROR_MS, SUCCESS_MS } from '../core/feedback';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -23,6 +24,7 @@ interface Profile {
 })
 export class SettingsPage {
   private readonly api = inject(ApiService);
+  private readonly confirmation = inject(ConfirmationService);
   readonly profile = signal<Profile | null>(null);
   readonly busy = signal(false);
   readonly error = timedFeedback('', ERROR_MS);
@@ -52,7 +54,10 @@ export class SettingsPage {
   }
 
   async save(draft: Profile) {
-    if (this.busy() || !window.confirm('Apply these trading profile settings?')) return;
+    if (this.busy() || !await this.confirmation.confirm({
+      title: 'Save trading profile', message: 'Apply these trading profile settings?',
+      confirmLabel: 'Save profile'
+    })) return;
     this.busy.set(true);
     this.error.set('');
     this.saved.set(false);

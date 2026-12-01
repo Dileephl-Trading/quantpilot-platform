@@ -3,7 +3,7 @@
   <p class="muted">Configure how completed candles are evaluated for trade setups.</p>
 </header>
 
-@if (config(); as draft) {
+@if (draft(); as draft) {
   <form #form="ngForm" (ngSubmit)="form.valid && save(draft)">
     <section class="panel status-panel" aria-labelledby="scanner-strategy">
       <div class="section-title">
@@ -68,14 +68,47 @@
     <footer class="panel actions">
       @if (saveError()) {
         <p role="alert">{{saveError()}} <button type="button" mat-button (click)="saveError.set('')">Dismiss</button></p>
-      } @else if (saved()) {
-        <span role="status">Scanner settings saved.</span>
       }
+      <button type="button" mat-button [disabled]="busy()" (click)="cancelEdit()">Cancel editing</button>
       <button type="submit" mat-flat-button [disabled]="form.invalid || busy()">
         {{busy() ? 'Saving…' : 'Save scanner settings'}}
       </button>
     </footer>
   </form>
+} @else if (config(); as current) {
+  <div class="read-view">
+    <section class="panel status-panel" aria-labelledby="scanner-strategy">
+      <div class="section-title">
+        <span class="section-icon" aria-hidden="true"><qp-icon name="scan" /></span>
+        <div><h2 id="scanner-strategy">Strategy evaluation</h2><p class="muted">{{current.enabled ? 'Enabled' : 'Disabled'}}</p></div>
+      </div>
+      <button type="button" mat-stroked-button (click)="edit(current)">Edit scanner settings</button>
+    </section>
+    @if (saved()) { <p role="status" class="saved">Scanner settings saved.</p> }
+    <div class="settings-grid">
+      <section class="panel" aria-labelledby="scanner-candles">
+        <div class="section-title">
+          <span class="section-icon" aria-hidden="true"><qp-icon name="clock" /></span>
+          <h2 id="scanner-candles">Candle window</h2>
+        </div>
+        <dl class="values candle-fields">
+          <div><dt>Candle interval</dt><dd>{{intervalLabel(current.candleInterval)}}</dd></div>
+          <div><dt>Opening range candles</dt><dd>{{current.openingRangeCandles}}</dd></div>
+          <div><dt>Minimum candles</dt><dd>{{current.minimumCandles}}</dd></div>
+        </dl>
+      </section>
+      <section class="panel" aria-labelledby="scanner-volume">
+        <div class="section-title">
+          <span class="section-icon" aria-hidden="true"><qp-icon name="chart" /></span>
+          <h2 id="scanner-volume">Volume confirmation</h2>
+        </div>
+        <dl class="values fields">
+          <div><dt>Volume lookback</dt><dd>{{current.volumeLookback}}</dd></div>
+          <div><dt>Volume multiplier</dt><dd>{{current.volumeMultiplier}}×</dd></div>
+        </dl>
+      </section>
+    </div>
+  </div>
 } @else {
   <section class="panel">
     @if (configError()) {

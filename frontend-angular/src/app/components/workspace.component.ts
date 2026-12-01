@@ -1,3 +1,4 @@
+import { ConfirmationService } from '../core/confirmation.service';
 import { timedFeedback, ERROR_MS, SUCCESS_MS } from '../core/feedback';
 import { CurrencyPipe, DatePipe, JsonPipe } from '@angular/common';
 import { Component, DestroyRef, inject, input, OnInit, signal } from '@angular/core';
@@ -24,6 +25,7 @@ interface TableState { rows: Row[]; count: number; page: number; error?: string;
 })
 export class WorkspaceComponent implements OnInit {
   private readonly api = inject(ApiService);
+  private readonly confirmation = inject(ConfirmationService);
   private readonly destroy = inject(DestroyRef);
   readonly definition = input.required<Workspace>();
   readonly states = signal<Record<string, TableState>>({});
@@ -80,7 +82,10 @@ export class WorkspaceComponent implements OnInit {
   }
 
   async run(task: Task) {
-    if (this.busy() || this.loadingForms().has(task.label) || (task.confirm && !window.confirm(task.confirm))) return;
+    if (this.busy() || this.loadingForms().has(task.label)) return;
+    if (task.confirm && !await this.confirmation.confirm({
+      title: task.label, message: task.confirm, confirmLabel: 'Confirm'
+    })) return;
     this.error.set(''); this.feedback.set(''); this.success.set(''); this.result.set(undefined); this.busy.set(task.label);
     try {
       const values = this.values[task.label];
