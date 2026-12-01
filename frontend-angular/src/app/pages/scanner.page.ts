@@ -1,6 +1,6 @@
 import { timedFeedback, ERROR_MS, SUCCESS_MS } from '../core/feedback';
 import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -40,6 +40,13 @@ export class ScannerPage {
   readonly refreshError = signal('');
   readonly notice = timedFeedback('', SUCCESS_MS);
   readonly pageSize = 10;
+  readonly watchlistPage = signal(0);
+  readonly watchlistPageIndex = computed(() => Math.min(this.watchlistPage(),
+    Math.max(0, Math.ceil(this.watchlist().length / this.pageSize) - 1)));
+  readonly watchlistRows = computed(() => {
+    const start = this.watchlistPageIndex() * this.pageSize;
+    return this.watchlist().slice(start, start + this.pageSize);
+  });
   searchText = '';
   token: number | null = null;
 
@@ -57,7 +64,7 @@ export class ScannerPage {
       const results = await Promise.allSettled([
         this.checkKite(),
         read<Feed>('status', value => this.feed.set(value)),
-        read<WatchSymbol[]>('watchlist', value => this.watchlist.set(value)),
+        read<WatchSymbol[]>('watchlist', value => this.updateWatchlist(value)),
         read<Page<Setup>>('signals/page?page=' + signalPage + '&pageSize=' + this.pageSize, value => this.signals.set(value)),
         read<Page<Evaluation>>('candles/page?page=' + candlePage + '&pageSize=' + this.pageSize, value => this.candles.set(value))
       ]);
@@ -98,7 +105,7 @@ export class ScannerPage {
       await this.requireKite();
       const group = this.sector;
       const rows = await this.api.request<WatchSymbol[]>('live-market/watchlist/groups/' + encodeURIComponent(group), 'POST');
-      this.watchlist.set(rows);
+      this.updateWatchlist(rows);
       this.notice.set('Watchlist updated for ' + (this.sectors.find(option => option[0] === group)?.[1] ?? group) + '.');
     });
   }
@@ -121,9 +128,14 @@ export class ScannerPage {
   remove(row: WatchSymbol) {
     return this.run('remove', async () => {
       await this.api.request('live-market/watchlist/' + row.instrumentToken, 'DELETE');
-      this.watchlist.set(await this.api.request<WatchSymbol[]>('live-market/watchlist'));
+      this.updateWatchlist(await this.api.request<WatchSymbol[]>('live-market/watchlist'));
       this.notice.set(row.symbol + ' removed.');
     });
+  }
+
+  private updateWatchlist(rows: WatchSymbol[]) {
+    this.watchlist.set(rows);
+    this.watchlistPage.set(this.watchlistPageIndex());
   }
 
   private async run(action: string, operation: () => Promise<void>) {
