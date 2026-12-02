@@ -1,6 +1,7 @@
 package com.dileephl.marketscanner.config;
 
-import com.dileephl.marketscanner.audit.AuditTrailService;
+import com.dileephl.marketscanner.service.audit.AuditTrailService;
+
 import org.springframework.context.event.EventListener;
 import org.springframework.security.authentication.event.AbstractAuthenticationFailureEvent;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;

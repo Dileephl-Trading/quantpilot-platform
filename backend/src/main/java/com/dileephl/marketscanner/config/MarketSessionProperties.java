@@ -20,31 +20,92 @@ public class MarketSessionProperties {
     private LocalTime hardFlatDeadline = LocalTime.of(15, 3);
     private Set<LocalDate> holidays = new LinkedHashSet<>();
 
-    public String getZoneId() { return zoneId; }
-    public void setZoneId(String zoneId) { this.zoneId = zoneId; }
-    public LocalTime getOpen() { return open; }
-    public void setOpen(LocalTime open) { this.open = open; }
-    public LocalTime getClose() { return close; }
-    public void setClose(LocalTime close) { this.close = close; }
-    public LocalTime getNewEntryStart() { return newEntryStart; }
-    public void setNewEntryStart(LocalTime value) { this.newEntryStart = value; }
-    public LocalTime getNewEntryCutoff() { return newEntryCutoff; }
-    public void setNewEntryCutoff(LocalTime value) { this.newEntryCutoff = value; }
-    public LocalTime getCancelPendingAt() { return cancelPendingAt; }
-    public void setCancelPendingAt(LocalTime value) { this.cancelPendingAt = value; }
-    public LocalTime getSquareOffAt() { return squareOffAt; }
-    public void setSquareOffAt(LocalTime value) { this.squareOffAt = value; }
-    public LocalTime getHardFlatDeadline() { return hardFlatDeadline; }
-    public void setHardFlatDeadline(LocalTime value) { this.hardFlatDeadline = value; }
-    public Set<LocalDate> getHolidays() { return holidays; }
-    public void setHolidays(Set<LocalDate> holidays) { this.holidays = holidays == null ? new LinkedHashSet<>() : holidays; }
+    public String getZoneId() {
+        return zoneId;
+    }
+
+    public void setZoneId(String zoneId) {
+        this.zoneId = zoneId;
+    }
+
+    public LocalTime getOpen() {
+        return open;
+    }
+
+    public void setOpen(LocalTime open) {
+        this.open = open;
+    }
+
+    public LocalTime getClose() {
+        return close;
+    }
+
+    public void setClose(LocalTime close) {
+        this.close = close;
+    }
+
+    public LocalTime getNewEntryStart() {
+        return newEntryStart;
+    }
+
+    public void setNewEntryStart(LocalTime value) {
+        this.newEntryStart = value;
+    }
+
+    public LocalTime getNewEntryCutoff() {
+        return newEntryCutoff;
+    }
+
+    public void setNewEntryCutoff(LocalTime value) {
+        this.newEntryCutoff = value;
+    }
+
+    public LocalTime getCancelPendingAt() {
+        return cancelPendingAt;
+    }
+
+    public void setCancelPendingAt(LocalTime value) {
+        this.cancelPendingAt = value;
+    }
+
+    public LocalTime getSquareOffAt() {
+        return squareOffAt;
+    }
+
+    public void setSquareOffAt(LocalTime value) {
+        this.squareOffAt = value;
+    }
+
+    public LocalTime getHardFlatDeadline() {
+        return hardFlatDeadline;
+    }
+
+    public void setHardFlatDeadline(LocalTime value) {
+        this.hardFlatDeadline = value;
+    }
+
+    public Set<LocalDate> getHolidays() {
+        return holidays;
+    }
+
+    public void setHolidays(Set<LocalDate> holidays) {
+        this.holidays = holidays == null ? new LinkedHashSet<>() : holidays;
+    }
 
     public void validate() {
-        if (open == null || close == null || newEntryStart == null || newEntryCutoff == null
-                || cancelPendingAt == null || squareOffAt == null || hardFlatDeadline == null
-                || !open.isBefore(close) || newEntryStart.isBefore(open)
-                || !newEntryStart.isBefore(newEntryCutoff) || !newEntryCutoff.isBefore(cancelPendingAt)
-                || !cancelPendingAt.isBefore(squareOffAt) || !squareOffAt.isBefore(hardFlatDeadline)
+        if (open == null
+                || close == null
+                || newEntryStart == null
+                || newEntryCutoff == null
+                || cancelPendingAt == null
+                || squareOffAt == null
+                || hardFlatDeadline == null
+                || !open.isBefore(close)
+                || newEntryStart.isBefore(open)
+                || !newEntryStart.isBefore(newEntryCutoff)
+                || !newEntryCutoff.isBefore(cancelPendingAt)
+                || !cancelPendingAt.isBefore(squareOffAt)
+                || !squareOffAt.isBefore(hardFlatDeadline)
                 || !hardFlatDeadline.isBefore(close)) {
             throw new IllegalArgumentException("Invalid market-session execution windows");
         }

@@ -5,8 +5,4 @@ import java.time.OffsetDateTime;
 
 /** A normalized trade tick. Quantity is the quantity for this update, not cumulative day volume. */
 public record MarketTick(
-        String symbol,
-        OffsetDateTime timestamp,
-        BigDecimal price,
-        long quantity) {
-}
+        String symbol, OffsetDateTime timestamp, BigDecimal price, long quantity) {}

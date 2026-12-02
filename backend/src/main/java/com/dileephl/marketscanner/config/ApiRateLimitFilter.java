@@ -4,6 +4,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+
 import org.springframework.http.MediaType;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -28,7 +29,8 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
     }
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+    protected void doFilterInternal(
+            HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (!properties.enabled() || !request.getRequestURI().startsWith("/api/")) {
             chain.doFilter(request, response);
@@ -37,19 +39,24 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
 
         String key = clientKey(request);
         long now = clock.instant().getEpochSecond();
-        Window window = windows.compute(key, (ignored, current) -> {
-            if (current == null || now - current.startedAt() >= 60) {
-                return new Window(now, new AtomicInteger(1));
-            }
-            current.count().incrementAndGet();
-            return current;
-        });
+        Window window =
+                windows.compute(
+                        key,
+                        (ignored, current) -> {
+                            if (current == null || now - current.startedAt() >= 60) {
+                                return new Window(now, new AtomicInteger(1));
+                            }
+                            current.count().incrementAndGet();
+                            return current;
+                        });
 
         if (window.count().get() > properties.requestsPerMinute()) {
             response.setStatus(429);
             response.setHeader("Retry-After", "60");
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            response.getWriter().write("{\"error\":\"rate_limit_exceeded\",\"message\":\"Too many API requests\"}");
+            response.getWriter()
+                    .write(
+                            "{\"error\":\"rate_limit_exceeded\",\"message\":\"Too many API requests\"}");
             return;
         }
 

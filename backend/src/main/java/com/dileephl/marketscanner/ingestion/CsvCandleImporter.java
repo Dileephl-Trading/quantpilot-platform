@@ -14,8 +14,7 @@ public final class CsvCandleImporter {
 
     public List<Candle> read(Path path) throws IOException {
         try (var lines = Files.lines(path)) {
-            return lines
-                    .filter(line -> !line.isBlank())
+            return lines.filter(line -> !line.isBlank())
                     .filter(line -> !line.toLowerCase().startsWith("timestamp,"))
                     .map(this::parse)
                     .toList();
@@ -25,7 +24,8 @@ public final class CsvCandleImporter {
     private Candle parse(String line) {
         String[] fields = line.split(",", -1);
         if (fields.length != 6) {
-            throw new IllegalArgumentException("Expected CSV columns: timestamp,open,high,low,close,volume");
+            throw new IllegalArgumentException(
+                    "Expected CSV columns: timestamp,open,high,low,close,volume");
         }
         return new Candle(
                 OffsetDateTime.parse(fields[0].trim()),
