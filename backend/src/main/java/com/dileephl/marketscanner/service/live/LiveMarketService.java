@@ -29,7 +29,7 @@ import com.dileephl.marketscanner.service.execution.AutomatedExecutionService;
 import com.dileephl.marketscanner.service.marketdata.SectorClassifier;
 
 import jakarta.annotation.PreDestroy;
-
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -49,10 +49,13 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+@Slf4j
 @Service
 public class LiveMarketService {
     private static final List<String> ACTIONABLE_EVALUATIONS = List.of("WATCH_LONG", "WATCH_SHORT");
     private static final ZoneOffset INDIA_OFFSET = ZoneOffset.ofHoursMinutes(5, 30);
+    private static final int MAX_PAGE_SIZE = 50;
+
     private final LiveMarketDataFeed liveFeed;
     private final MarketDataProvider marketDataProvider;
     private final MarketInstrumentRepository instrumentRepository;
@@ -66,7 +69,6 @@ public class LiveMarketService {
     private final AutomatedExecutionService automatedExecution;
     private final SignalVerificationService verificationService;
     private final KiteConnectProperties kiteProperties;
-    private static final int MAX_PAGE_SIZE = 50;
     private final Map<Long, String> symbolsByToken = new HashMap<>();
     private final Map<String, List<Candle>> candlesBySymbol = new HashMap<>();
     private volatile LocalDate manualStopDate;
@@ -138,7 +140,8 @@ public class LiveMarketService {
     @Transactional
     public List<LiveWatchlistView> ensureDefaultBankNifty() {
         String provider = liveFeed.providerName();
-        expirePreviousDayUserEntries(provider);
+        int expiredEntriesCount = expirePreviousDayUserEntries(provider);
+        log.info("Expired entries count from previous day: {}", expiredEntriesCount);
         Set<String> defaults = SectorClassifier.symbols("BANKING");
         List<MarketInstrumentEntity> instruments =
                 instrumentRepository.findByProviderAndExchangeOrderByTradingsymbolAsc(
