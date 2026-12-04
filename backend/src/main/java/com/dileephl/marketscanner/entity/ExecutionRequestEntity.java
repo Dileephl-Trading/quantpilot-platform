@@ -27,8 +27,13 @@ public class ExecutionRequestEntity {
     @Column(name = "idempotency_key", nullable = false, unique = true, length = 128)
     private String idempotencyKey;
 
-    @Column(nullable = false, length = 64)
+    @Column(length = 64)
     private String orderId;
+
+    @Column(length = 20)
+    private String brokerTag;
+
+    private OffsetDateTime submissionAlertedAt;
 
     @Column(nullable = false, length = 64)
     private String symbol;
@@ -163,6 +168,39 @@ public class ExecutionRequestEntity {
         entity.exitRole = "TARGET";
         entity.parentOrderId = parentOrderId;
         return entity;
+    }
+
+    public static ExecutionRequestEntity fromSquareOff(
+            String key, BrokerOrderRequest request, BrokerOrderResponse response) {
+        ExecutionRequestEntity entity = from(key, request, response);
+        entity.protective = true;
+        entity.exitRole = "SQUARE_OFF";
+        return entity;
+    }
+
+    public void assignBrokerTag(String tag) {
+        brokerTag = tag;
+    }
+
+    public String brokerTag() {
+        return brokerTag;
+    }
+
+    public boolean awaitingBrokerOrder() {
+        return orderId == null && BrokerOrderStatus.UNKNOWN.name().equals(status);
+    }
+
+    public boolean markSubmissionOverdue(OffsetDateTime now) {
+        if (!awaitingBrokerOrder()
+                || submissionAlertedAt != null
+                || createdAt.isAfter(now.minusSeconds(30))) return false;
+        submissionAlertedAt = now;
+        return true;
+    }
+
+    public void confirmSubmission(BrokerOrderResponse response) {
+        orderId = response.orderId();
+        apply(response);
     }
 
     public void apply(BrokerOrderResponse response) {

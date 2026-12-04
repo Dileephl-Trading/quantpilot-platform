@@ -17,6 +17,7 @@ import com.dileephl.marketscanner.entity.ExecutionOrderEventEntity;
 import com.dileephl.marketscanner.entity.ExecutionRequestEntity;
 import com.dileephl.marketscanner.entity.ExecutionTradeEntity;
 import com.dileephl.marketscanner.integration.zerodha.KiteOrderExecutionProvider;
+import com.dileephl.marketscanner.integration.zerodha.KiteOrderExecutionProvider.PlacementRejectedException;
 import com.dileephl.marketscanner.model.BrokerOrderStatus;
 import com.dileephl.marketscanner.model.OrderSide;
 import com.dileephl.marketscanner.model.TradingMode;
@@ -28,6 +29,8 @@ import com.dileephl.marketscanner.service.TradingProfileService;
 import com.dileephl.marketscanner.service.audit.AuditTrailService;
 import com.dileephl.marketscanner.util.ExecutionPnlCalculator;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,12 +43,21 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** Handles broker order admission, lifecycle and exit protection. */
 @Service
 public class BrokerOrderExecutionService {
 
+    private static final Logger LOG = LoggerFactory.getLogger(BrokerOrderExecutionService.class);
+    private static final String UNKNOWN = BrokerOrderStatus.UNKNOWN.name();
+
+    private final BrokerSubmissionStore submissions;
     private final TradingProfileService profiles;
     private final ExecutionPreviewService previews;
     private final KiteOrderExecutionProvider provider;
@@ -73,7 +85,9 @@ public class BrokerOrderExecutionService {
             LiveExecutionProperties liveExecutionProperties,
             AutomatedExecutionProperties automationProperties,
             MarketInstrumentRepository instruments,
-            ExecutionTradeRepository trades) {
+            ExecutionTradeRepository trades,
+            BrokerSubmissionStore submissions) {
+        this.submissions = submissions;
         this.profiles = profiles;
         this.previews = previews;
         this.provider = provider;
@@ -104,17 +118,22 @@ public class BrokerOrderExecutionService {
                         existing -> {
                             if (!existing.matches(request)) {
                                 throw new IllegalArgumentException(
-                                        "Idempotency-Key was already used for a different order payload");
+                                        "Idempotency-Key was already used for a different order"
+                                                + " payload");
                             }
                             audit.record(
                                     "BROKER_ORDER_IDEMPOTENT_REPLAY",
                                     "EXECUTION_REQUEST",
-                                    existing.response().orderId(),
+                                    key,
                                     "key=" + key);
                             return existing.response();
                         })
                 .orElseGet(
                         () -> {
+                            if (requests.existsBySymbolAndOrderIdIsNullAndStatus(symbol, UNKNOWN)) {
+                                throw new IllegalStateException(
+                                        "A Kite submission is still unresolved for " + symbol);
+                            }
                             if (requests.existsBySymbolAndSideAndStatusIn(
                                     symbol, request.side().name(), List.of("PENDING", "OPEN"))) {
                                 throw new IllegalStateException(
@@ -130,18 +149,9 @@ public class BrokerOrderExecutionService {
                                 throw new IllegalStateException(
                                         "Live order blocked by safety checks: "
                                                 + String.join("; ", risk.reasons()));
-                            BrokerOrderResponse response = provider.place(request);
-                            requests.save(ExecutionRequestEntity.from(key, request, response));
-                            events.save(ExecutionOrderEventEntity.from(response));
-                            audit.record(
-                                    "BROKER_ORDER_SUBMITTED",
-                                    "BROKER_ORDER",
-                                    response.orderId(),
-                                    "symbol="
-                                            + request.symbol()
-                                            + ", quantity="
-                                            + request.quantity());
-                            return response;
+                            return submit(
+                                    request,
+                                    pending -> ExecutionRequestEntity.from(key, request, pending));
                         });
     }
 
@@ -161,28 +171,18 @@ public class BrokerOrderExecutionService {
                         existing -> {
                             if (!existing.matches(request)) {
                                 throw new IllegalArgumentException(
-                                        "Protective idempotency key was already used for a different order payload");
+                                        "Protective idempotency key was already used for a"
+                                                + " different order payload");
                             }
                             return existing.response();
                         })
                 .orElseGet(
                         () -> {
-                            BrokerOrderResponse response = provider.place(request);
-                            requests.save(
-                                    ExecutionRequestEntity.fromProtective(
-                                            key, request, response, parentOrderId));
-                            events.save(ExecutionOrderEventEntity.from(response));
-                            audit.record(
-                                    "PROTECTIVE_ORDER_SUBMITTED",
-                                    "BROKER_ORDER",
-                                    response.orderId(),
-                                    "parentOrderId="
-                                            + parentOrderId
-                                            + ", symbol="
-                                            + request.symbol()
-                                            + ", quantity="
-                                            + request.quantity());
-                            return response;
+                            return submit(
+                                    request,
+                                    pending ->
+                                            ExecutionRequestEntity.fromProtective(
+                                                    key, request, pending, parentOrderId));
                         });
     }
 
@@ -200,31 +200,148 @@ public class BrokerOrderExecutionService {
                         existing -> {
                             if (!existing.matches(request)) {
                                 throw new IllegalArgumentException(
-                                        "Target idempotency key was already used for a different order payload");
+                                        "Target idempotency key was already used for a different"
+                                                + " order payload");
                             }
                             return existing.response();
                         })
                 .orElseGet(
                         () -> {
-                            BrokerOrderResponse response = provider.place(request);
-                            requests.save(
-                                    ExecutionRequestEntity.fromTarget(
-                                            key, request, response, parentOrderId));
-                            events.save(ExecutionOrderEventEntity.from(response));
-                            audit.record(
-                                    "TARGET_ORDER_SUBMITTED",
-                                    "BROKER_ORDER",
-                                    response.orderId(),
-                                    "parentOrderId="
-                                            + parentOrderId
-                                            + ", symbol="
-                                            + request.symbol()
-                                            + ", quantity="
-                                            + request.quantity()
-                                            + ", price="
-                                            + request.price());
-                            return response;
+                            return submit(
+                                    request,
+                                    pending ->
+                                            ExecutionRequestEntity.fromTarget(
+                                                    key, request, pending, parentOrderId));
                         });
+    }
+
+    private BrokerOrderResponse submit(
+            BrokerOrderRequest request,
+            Function<BrokerOrderResponse, ExecutionRequestEntity> trackingRow) {
+        provider.validatePlacement(request);
+        String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 20);
+        BrokerOrderResponse pending =
+                new BrokerOrderResponse(
+                        null,
+                        request.symbol().trim().toUpperCase(Locale.ROOT),
+                        request.side(),
+                        request.quantity(),
+                        0,
+                        null,
+                        BrokerOrderStatus.UNKNOWN,
+                        "Kite submission requires confirmation. Tag: " + tag,
+                        OffsetDateTime.now());
+        ExecutionRequestEntity tracked = trackingRow.apply(pending);
+        tracked.assignBrokerTag(tag);
+        submissions.reserve(tracked);
+
+        BrokerOrderResponse response;
+        try {
+            response = provider.place(request, tag);
+        } catch (PlacementRejectedException error) {
+            BrokerOrderResponse rejected =
+                    new BrokerOrderResponse(
+                            null,
+                            pending.symbol(),
+                            pending.side(),
+                            pending.quantity(),
+                            0,
+                            null,
+                            BrokerOrderStatus.REJECTED,
+                            error.getMessage(),
+                            OffsetDateTime.now());
+            submissions.confirm(tag, rejected);
+            audit.record(
+                    "BROKER_ORDER_SUBMISSION_REJECTED",
+                    "EXECUTION_REQUEST",
+                    tag,
+                    error.getMessage());
+            return rejected;
+        } catch (RuntimeException error) {
+            LOG.error(
+                    "Kite submission unresolved for {} (tag {}). Verify the order in Kite.",
+                    pending.symbol(),
+                    tag,
+                    error);
+            audit.record(
+                    "BROKER_ORDER_SUBMISSION_UNKNOWN", "EXECUTION_REQUEST", tag, pending.message());
+            return pending;
+        }
+        BrokerOrderResponse confirmed = submissions.confirm(tag, response);
+        String eventType =
+                switch (tracked.exitRole()) {
+                    case "STOP" -> "PROTECTIVE_ORDER_SUBMITTED";
+                    case "TARGET" -> "TARGET_ORDER_SUBMITTED";
+                    case "SQUARE_OFF" -> "BROKER_SQUARE_OFF_SUBMITTED";
+                    default -> "BROKER_ORDER_SUBMITTED";
+                };
+        audit.record(
+                eventType,
+                "BROKER_ORDER",
+                confirmed.orderId(),
+                "symbol=" + confirmed.symbol() + ", quantity=" + confirmed.quantity());
+        return confirmed;
+    }
+
+    private void recoverSubmissions() {
+        List<ExecutionRequestEntity> pending = submissions.pending();
+        if (pending.isEmpty()) return;
+
+        Set<String> tags =
+                pending.stream().map(ExecutionRequestEntity::brokerTag).collect(Collectors.toSet());
+        Map<String, List<BrokerOrderResponse>> matches;
+        try {
+            matches = provider.ordersByTag(tags);
+        } catch (RuntimeException error) {
+            reportOverdue(tags);
+            LOG.warn(
+                    "Unable to reconcile unconfirmed submissions from Kite: {}",
+                    error.getMessage());
+            return;
+        }
+        for (ExecutionRequestEntity request : pending) {
+            String tag = request.brokerTag();
+            List<BrokerOrderResponse> orders = matches.getOrDefault(tag, List.of());
+            if (orders.size() > 1) {
+                LOG.error(
+                        "Multiple Kite orders match tag {} for {}. Manual reconciliation required.",
+                        tag,
+                        request.symbol());
+                continue;
+            }
+            if (orders.isEmpty()) {
+                reportOverdue(Set.of(tag));
+                continue;
+            }
+            BrokerOrderResponse order = orders.getFirst();
+            if (!request.symbol().equalsIgnoreCase(order.symbol())
+                    || !request.side().equals(order.side().name())
+                    || request.quantity() != order.quantity()) {
+                LOG.error(
+                        "Kite order {} does not match submission tag {}. Manual reconciliation"
+                                + " required.",
+                        order.orderId(),
+                        tag);
+                continue;
+            }
+            submissions.confirm(tag, order);
+            audit.record(
+                    "BROKER_ORDER_SUBMISSION_RECOVERED",
+                    "BROKER_ORDER",
+                    order.orderId(),
+                    "tag=" + tag);
+        }
+    }
+
+    private void reportOverdue(Set<String> tags) {
+        for (String tag : tags) {
+            if (submissions.reportOverdue(tag)) {
+                LOG.error(
+                        "Kite submission {} remains unresolved. Verify orders and the net position"
+                                + " in Kite.",
+                        tag);
+            }
+        }
     }
 
     @Transactional
@@ -324,10 +441,10 @@ public class BrokerOrderExecutionService {
 
     /** Closes current MIS net positions during the scheduled end-of-day safety window. */
     @Transactional
-    public List<BrokerOrderResponse> squareOffPositionsForSafety() {
+    public synchronized List<BrokerOrderResponse> squareOffPositionsForSafety() {
         if (profiles.current().mode() != TradingMode.LIVE) return List.of();
         try {
-            List<BrokerOrderResponse> responses = provider.squareOffPositions();
+            List<BrokerOrderResponse> responses = submitSquareOffs(null);
             audit.record(
                     "BROKER_POSITION_SQUARE_OFF_REQUESTED",
                     "TRADING_SAFETY",
@@ -345,8 +462,9 @@ public class BrokerOrderExecutionService {
     }
 
     @Transactional
-    public List<BrokerOrderResponse> reconcileTrackedOrders() {
-        requireLive();
+    public synchronized List<BrokerOrderResponse> reconcileTrackedOrders() {
+        requireLiveForProtective();
+        recoverSubmissions();
         List<BrokerOrderResponse> responses = new ArrayList<>();
         for (ExecutionRequestEntity request : reconciliationCandidates()) {
             responses.add(reconcile(request));
@@ -407,7 +525,8 @@ public class BrokerOrderExecutionService {
                     "Kill switch is enabled; broker order routing is blocked");
         if (profiles.current().mode() != TradingMode.LIVE) {
             throw new IllegalStateException(
-                    "Broker order routing requires explicit LIVE trading mode; current mode is PAPER/DRY_RUN");
+                    "Broker order routing requires explicit LIVE trading mode; current mode is"
+                            + " PAPER/DRY_RUN");
         }
         if (!liveExecutionProperties.isEnabled()) {
             throw new IllegalStateException(
@@ -445,7 +564,8 @@ public class BrokerOrderExecutionService {
                 || request.stopPrice() == null
                 || request.stopPrice().signum() <= 0) {
             throw new IllegalArgumentException(
-                    "A positive expected entry price and stop price are required for risk validation");
+                    "A positive expected entry price and stop price are required for risk"
+                            + " validation");
         }
         OrderPreview preview =
                 previews.previewLive(
@@ -473,7 +593,8 @@ public class BrokerOrderExecutionService {
                 || request.stopPrice().signum() <= 0
                 || !"SL-M".equalsIgnoreCase(request.orderType())) {
             throw new IllegalArgumentException(
-                    "A protective SL-M order requires symbol, side, quantity and positive trigger price");
+                    "A protective SL-M order requires symbol, side, quantity and positive trigger"
+                            + " price");
         }
     }
 
@@ -530,12 +651,14 @@ public class BrokerOrderExecutionService {
 
     private List<ExecutionRequestEntity> reconciliationCandidates() {
         Map<String, ExecutionRequestEntity> candidates = new LinkedHashMap<>();
-        requests.findByStatusIn(List.of("PENDING", "OPEN", "PARTIALLY_FILLED"))
+        requests.findByStatusIn(List.of("PENDING", "OPEN", "PARTIALLY_FILLED", UNKNOWN)).stream()
+                .filter(item -> item.orderId() != null)
                 .forEach(item -> candidates.put(item.orderId(), item));
         // A filled entry may still need exit protection or fill reconciliation after a restart.
         for (ExecutionRequestEntity entry :
                 requests.findByProtectiveFalseAndStatusIn(
-                        List.of("COMPLETE", "PARTIALLY_FILLED"))) {
+                        List.of("COMPLETE", "PARTIALLY_FILLED", "CANCELLED", "UNKNOWN"))) {
+            if (entry.orderId() == null || entry.filledQuantity() <= 0) continue;
             boolean missingProtection =
                     requests.findByParentOrderIdAndExitRole(entry.orderId(), "STOP").isEmpty()
                             || requests.findByParentOrderIdAndExitRole(entry.orderId(), "TARGET")
@@ -558,6 +681,8 @@ public class BrokerOrderExecutionService {
                 requests.findByParentOrderIdAndExitRole(parentOrderId, "STOP").orElse(null);
         ExecutionRequestEntity target =
                 requests.findByParentOrderIdAndExitRole(parentOrderId, "TARGET").orElse(null);
+        if (stop != null && stop.awaitingBrokerOrder()) stop = null;
+        if (target != null && target.awaitingBrokerOrder()) target = null;
         if (stop == null && target == null) return;
 
         try {
@@ -679,6 +804,8 @@ public class BrokerOrderExecutionService {
                 requests.findByParentOrderIdAndExitRole(parent.orderId(), "STOP").orElse(null);
         ExecutionRequestEntity target =
                 requests.findByParentOrderIdAndExitRole(parent.orderId(), "TARGET").orElse(null);
+        if ((stop != null && UNKNOWN.equals(stop.status()))
+                || (target != null && UNKNOWN.equals(target.status()))) return;
         if (stop != null && "COMPLETE".equals(stop.status())) {
             reconcileExitPair(parent.orderId());
             return;
@@ -712,7 +839,10 @@ public class BrokerOrderExecutionService {
                             "DAY",
                             parent.stopPrice());
             try {
-                placeProtective("PROTECTIVE-" + parent.orderId(), protective, parent.orderId());
+                BrokerOrderResponse submitted =
+                        placeProtective(
+                                "PROTECTIVE-" + parent.orderId(), protective, parent.orderId());
+                if (submitted.orderId() == null) return;
             } catch (RuntimeException error) {
                 failExitProtection(parent.orderId(), "STOP", error.getMessage());
                 return;
@@ -814,7 +944,10 @@ public class BrokerOrderExecutionService {
                 requests.findByParentOrderIdAndExitRole(parentOrderId, "STOP").orElse(null);
         ExecutionRequestEntity target =
                 requests.findByParentOrderIdAndExitRole(parentOrderId, "TARGET").orElse(null);
-        if (stop == null || target == null) return;
+        if (stop == null
+                || target == null
+                || UNKNOWN.equals(stop.status())
+                || UNKNOWN.equals(target.status())) return;
 
         if ("COMPLETE".equals(stop.status())) {
             cancelExitIfOpen(target);
@@ -849,8 +982,55 @@ public class BrokerOrderExecutionService {
     }
 
     private boolean failedExit(ExecutionRequestEntity request) {
-        return request != null
-                && List.of("REJECTED", "CANCELLED", "UNKNOWN").contains(request.status());
+        return request != null && List.of("REJECTED", "CANCELLED").contains(request.status());
+    }
+
+    private List<BrokerOrderResponse> submitSquareOffs(ExecutionRequestEntity failedEntry) {
+        List<BrokerOrderResponse> responses = new ArrayList<>();
+        List<String> deferredSymbols = new ArrayList<>();
+        for (BrokerPosition position : provider.positions()) {
+            if (!position.open() || !"MIS".equalsIgnoreCase(position.product())) continue;
+
+            String symbol = position.symbol().toUpperCase(Locale.ROOT);
+            if (failedEntry != null
+                    && (!symbol.equalsIgnoreCase(failedEntry.symbol())
+                            || !position.exchange().equalsIgnoreCase(failedEntry.exchange())))
+                continue;
+            if (requests.existsBySymbolAndStatusIn(
+                    symbol, List.of("PENDING", "OPEN", "PARTIALLY_FILLED", UNKNOWN))) {
+                deferredSymbols.add(symbol);
+                continue;
+            }
+
+            BrokerOrderRequest request =
+                    new BrokerOrderRequest(
+                            symbol,
+                            position.quantity() < 0 ? OrderSide.BUY : OrderSide.SELL,
+                            Math.abs(position.quantity()),
+                            "MARKET",
+                            null,
+                            null,
+                            position.product(),
+                            position.exchange(),
+                            "DAY",
+                            null);
+            String key = "SQUARE-OFF-" + UUID.randomUUID();
+            BrokerOrderResponse response =
+                    submit(
+                            request,
+                            pending -> ExecutionRequestEntity.fromSquareOff(key, request, pending));
+            if (response.orderId() == null) {
+                deferredSymbols.add(symbol);
+            } else {
+                responses.add(response);
+            }
+        }
+        if (!deferredSymbols.isEmpty()) {
+            throw new IllegalStateException(
+                    "Square-off requires broker review or reconciliation for "
+                            + String.join(", ", deferredSymbols));
+        }
+        return List.copyOf(responses);
     }
 
     private void failExitProtection(String parentOrderId, String exitRole, String reason) {
@@ -862,7 +1042,8 @@ public class BrokerOrderExecutionService {
                 parentOrderId,
                 "exitRole=" + exitRole + ", " + detail);
         try {
-            provider.squareOffPositions();
+            ExecutionRequestEntity entry = requests.findByOrderId(parentOrderId).orElseThrow();
+            submitSquareOffs(entry);
         } catch (RuntimeException squareOffError) {
             audit.record(
                     "PROTECTIVE_FAILSAFE_SQUARE_OFF_FAILED",

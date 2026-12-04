@@ -8,6 +8,7 @@ import com.dileephl.marketscanner.dto.BrokerOrderResponse;
 import com.dileephl.marketscanner.dto.OrderPreview;
 import com.dileephl.marketscanner.entity.AutomationSafetyStateEntity;
 import com.dileephl.marketscanner.entity.MarketInstrumentEntity;
+import com.dileephl.marketscanner.model.BrokerOrderStatus;
 import com.dileephl.marketscanner.model.CandleInterval;
 import com.dileephl.marketscanner.model.OrderSide;
 import com.dileephl.marketscanner.model.TradingMode;
@@ -118,6 +119,10 @@ public class AutomatedExecutionService {
             throw new IllegalStateException(
                     "Disable the kill switch only after broker status has been reviewed");
         execution.reconcileTrackedOrders();
+        if (requests.existsByOrderIdIsNullAndStatus("UNKNOWN")) {
+            throw new IllegalStateException(
+                    "Unconfirmed Kite submissions remain; automation stays blocked");
+        }
         if (requests.countByStatusIn(OPEN_STATUSES) > 0) {
             throw new IllegalStateException(
                     "Open or partially filled orders remain; automation stays blocked");
@@ -208,7 +213,8 @@ public class AutomatedExecutionService {
                             .orElseThrow(
                                     () ->
                                             new IllegalStateException(
-                                                    "Signal instrument is no longer present in the synced NSE instrument list"));
+                                                    "Signal instrument is no longer present in the"
+                                                            + " synced NSE instrument list"));
             entry =
                     alignToTick(
                             entry,
@@ -301,6 +307,21 @@ public class AutomatedExecutionService {
                             + liveCheck.occupiedPositionSlots());
             brokerAttempted = true;
             BrokerOrderResponse response = execution.place(signalKey, request);
+            if (response.status() == BrokerOrderStatus.REJECTED) {
+                safeRecord(
+                        provider,
+                        instrumentToken,
+                        normalizedSymbol,
+                        candle,
+                        signal,
+                        "ORDER_REJECTED",
+                        analysis + "\n\nReason: " + safe(response.message()),
+                        null);
+                return;
+            }
+            if (response.orderId() == null) {
+                throw new IllegalStateException(response.message());
+            }
             safeRecord(
                     provider,
                     instrumentToken,

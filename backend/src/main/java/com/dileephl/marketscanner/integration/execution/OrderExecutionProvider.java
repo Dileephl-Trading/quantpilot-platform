@@ -22,8 +22,6 @@ public interface OrderExecutionProvider {
 
     List<BrokerPosition> positions();
 
-    List<BrokerOrderResponse> squareOffPositions();
-
     /** Returns broker fills for an order when available. */
     default List<BrokerTrade> trades(String orderId) {
         return List.of();

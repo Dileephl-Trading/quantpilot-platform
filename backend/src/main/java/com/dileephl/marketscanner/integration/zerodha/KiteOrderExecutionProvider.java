@@ -30,7 +30,10 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /** Kite order adapter. It is feature-gated and never called while routing is disabled. */
 @Component
@@ -51,9 +54,20 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
 
     @Override
     public BrokerOrderResponse place(BrokerOrderRequest request) {
+        return place(request, null);
+    }
+
+    public void validatePlacement(BrokerOrderRequest request) {
         requireRoutingEnabled();
         validate(request);
-        JsonNode data = send("POST", "/orders/regular", form(request));
+        authService.currentAccessToken();
+    }
+
+    public BrokerOrderResponse place(BrokerOrderRequest request, String tag) {
+        validatePlacement(request);
+        String body = form(request);
+        if (tag != null) body += "&tag=" + encode(tag);
+        JsonNode data = send("POST", "/orders/regular", body);
         String orderId = data.path("order_id").asText();
         if (orderId.isBlank()) throw new IllegalStateException("Kite did not return an order id");
         return new BrokerOrderResponse(
@@ -66,6 +80,21 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
                 BrokerOrderStatus.PENDING,
                 "Order submitted to Kite; confirmation is required",
                 now());
+    }
+
+    public Map<String, List<BrokerOrderResponse>> ordersByTag(Set<String> tags) {
+        requireRoutingEnabled();
+        JsonNode data = send("GET", "/orders", "");
+        Map<String, List<BrokerOrderResponse>> matches = new HashMap<>();
+        for (JsonNode row : data) {
+            String tag = row.path("tag").asText();
+            String orderId = row.path("order_id").asText();
+            if (tags.contains(tag) && !orderId.isBlank()) {
+                matches.computeIfAbsent(tag, ignored -> new ArrayList<>())
+                        .add(fromKite(row, orderId));
+            }
+        }
+        return matches;
     }
 
     @Override
@@ -211,52 +240,6 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         return List.copyOf(positions);
     }
 
-    @Override
-    public List<BrokerOrderResponse> squareOffPositions() {
-        requireRoutingEnabled();
-        JsonNode data = send("GET", "/portfolio/positions", "");
-        List<BrokerOrderResponse> submitted = new ArrayList<>();
-        JsonNode net = data.path("net");
-        if (!net.isArray()) return List.of();
-        for (JsonNode row : net) {
-            long netQuantity = row.path("quantity").asLong(0);
-            String product = row.path("product").asText("MIS");
-            String symbol = row.path("tradingsymbol").asText("");
-            if (netQuantity == 0 || symbol.isBlank() || !"MIS".equalsIgnoreCase(product)) continue;
-            OrderSide side = netQuantity > 0 ? OrderSide.SELL : OrderSide.BUY;
-            String exchange = row.path("exchange").asText("NSE");
-            String body =
-                    "exchange="
-                            + encode(exchange)
-                            + "&tradingsymbol="
-                            + encode(symbol)
-                            + "&transaction_type="
-                            + side.name()
-                            + "&order_type=MARKET&quantity="
-                            + Math.abs(netQuantity)
-                            + "&product="
-                            + encode(product)
-                            + "&validity=DAY"
-                            + "&market_protection=-1";
-            JsonNode response = send("POST", "/orders/regular", body);
-            String orderId = response.path("order_id").asText("");
-            if (!orderId.isBlank()) {
-                submitted.add(
-                        new BrokerOrderResponse(
-                                orderId,
-                                symbol,
-                                side,
-                                Math.abs(netQuantity),
-                                0,
-                                null,
-                                BrokerOrderStatus.PENDING,
-                                "Square-off order submitted to Kite",
-                                now()));
-            }
-        }
-        return List.copyOf(submitted);
-    }
-
     private BrokerOrderResponse fromKite(JsonNode row, String orderId) {
         String status = row.path("status").asText("").toUpperCase();
         long filledQuantity = row.path("filled_quantity").asLong(0);
@@ -285,6 +268,12 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
                 mapped,
                 row.path("status_message").asText(null),
                 now());
+    }
+
+    public static final class PlacementRejectedException extends IllegalStateException {
+        private PlacementRejectedException(String message) {
+            super(message);
+        }
     }
 
     private JsonNode send(String method, String path, String body) {
@@ -316,6 +305,16 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
                     && message.toLowerCase()
                             .matches(".*(token|session|authentication|authori[sz]).*")) {
                 authService.markInvalid();
+            }
+            if ("POST".equals(method)
+                    && "/orders/regular".equals(path)
+                    && "error".equals(root.path("status").asText())
+                    && ((response.statusCode() == 400
+                                    && "InputException".equals(root.path("error_type").asText()))
+                            || (response.statusCode() == 403
+                                    && "TokenException"
+                                            .equals(root.path("error_type").asText())))) {
+                throw new PlacementRejectedException(message);
             }
             if (response.statusCode() < 200
                     || response.statusCode() >= 300

@@ -2,9 +2,14 @@ package com.dileephl.marketscanner.repository;
 
 import com.dileephl.marketscanner.entity.ExecutionRequestEntity;
 
+import jakarta.persistence.LockModeType;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.OffsetDateTime;
 import java.util.Collection;
@@ -15,6 +20,16 @@ import java.util.UUID;
 public interface ExecutionRequestRepository extends JpaRepository<ExecutionRequestEntity, UUID> {
 
     Optional<ExecutionRequestEntity> findByIdempotencyKey(String idempotencyKey);
+
+    List<ExecutionRequestEntity> findByOrderIdIsNullAndStatus(String status);
+
+    boolean existsByOrderIdIsNullAndStatus(String status);
+
+    boolean existsBySymbolAndOrderIdIsNullAndStatus(String symbol, String status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select request from ExecutionRequestEntity request where request.brokerTag = :tag")
+    Optional<ExecutionRequestEntity> lockByBrokerTag(@Param("tag") String tag);
 
     boolean existsBySymbolAndSideAndStatusIn(
             String symbol, String side, Collection<String> statuses);
