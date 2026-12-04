@@ -16,4 +16,4 @@ backend:
 	cd backend && mvn spring-boot:run
 
 frontend:
-	cd frontend && npm ci && npm run dev
+	cd frontend-angular && npm ci && npm start
