@@ -33,7 +33,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -58,6 +61,7 @@ public class BrokerOrderExecutionService {
     private static final String UNKNOWN = BrokerOrderStatus.UNKNOWN.name();
 
     private final BrokerSubmissionStore submissions;
+    private final TransactionTemplate reconciliationTransaction;
     private final TradingProfileService profiles;
     private final ExecutionPreviewService previews;
     private final KiteOrderExecutionProvider provider;
@@ -86,7 +90,11 @@ public class BrokerOrderExecutionService {
             AutomatedExecutionProperties automationProperties,
             MarketInstrumentRepository instruments,
             ExecutionTradeRepository trades,
-            BrokerSubmissionStore submissions) {
+            BrokerSubmissionStore submissions,
+            PlatformTransactionManager transactionManager) {
+        reconciliationTransaction = new TransactionTemplate(transactionManager);
+        reconciliationTransaction.setPropagationBehavior(
+                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.submissions = submissions;
         this.profiles = profiles;
         this.previews = previews;
@@ -381,6 +389,11 @@ public class BrokerOrderExecutionService {
     public BrokerOrderResponse cancel(String orderId) {
         requireLive();
         requireTracked(orderId);
+        return cancelTrackedOrder(orderId, "User requested cancellation");
+    }
+
+    private BrokerOrderResponse cancelTrackedOrder(String orderId, String reason) {
+        audit.record("ORDER_CANCEL_INTENT", "BROKER_ORDER", orderId, reason);
         return persist(provider.cancel(orderId), "BROKER_ORDER_CANCEL_REQUESTED");
     }
 
@@ -411,7 +424,7 @@ public class BrokerOrderExecutionService {
         List<BrokerOrderResponse> responses = new ArrayList<>();
         for (ExecutionRequestEntity request :
                 requests.findByStatusIn(List.of("PENDING", "OPEN", "PARTIALLY_FILLED"))) {
-            responses.add(cancel(request.orderId()));
+            responses.add(cancelTrackedOrder(request.orderId(), "Scheduled session closeout"));
         }
         return List.copyOf(responses);
     }
@@ -461,15 +474,52 @@ public class BrokerOrderExecutionService {
         }
     }
 
-    @Transactional
     public synchronized List<BrokerOrderResponse> reconcileTrackedOrders() {
         requireLiveForProtective();
-        recoverSubmissions();
-        List<BrokerOrderResponse> responses = new ArrayList<>();
-        for (ExecutionRequestEntity request : reconciliationCandidates()) {
-            responses.add(reconcile(request));
+        try {
+            recoverSubmissions();
+        } catch (RuntimeException error) {
+            LOG.warn("Kite submission recovery failed", error);
         }
-        return List.copyOf(responses);
+
+        List<ExecutionRequestEntity> candidates = reconciliationCandidates();
+        Map<String, BrokerOrderResponse> observed = new LinkedHashMap<>();
+        for (ExecutionRequestEntity candidate : candidates) {
+            String orderId = candidate.orderId();
+            try {
+                BrokerOrderResponse response = provider.status(orderId);
+                reconciliationTransaction.executeWithoutResult(
+                        transaction -> persist(response, "BROKER_ORDER_STATUS_POLLED"));
+                observed.put(orderId, response);
+            } catch (RuntimeException error) {
+                LOG.warn("Unable to reconcile Kite status for order {}", orderId, error);
+            }
+        }
+        for (ExecutionRequestEntity candidate : candidates) {
+            if (!observed.containsKey(candidate.orderId())) continue;
+            try {
+                reconciliationTransaction.executeWithoutResult(
+                        transaction -> {
+                            ExecutionRequestEntity tracked = requireTracked(candidate.orderId());
+                            if (!tracked.protective() && tracked.hasProtectionIncident()) {
+                                refreshProtectionIncident(tracked);
+                            }
+                            if (tracked.protective()) {
+                                reconcileExitPair(tracked.parentOrderId());
+                                reconcileOutcome(tracked.parentOrderId());
+                            } else {
+                                ensureExitOrders(tracked, observed.get(tracked.orderId()));
+                                reconcileOutcome(tracked.orderId());
+                            }
+                        });
+            } catch (RuntimeException error) {
+                LOG.warn(
+                        "Unable to reconcile exit lifecycle for order {}",
+                        candidate.orderId(),
+                        error);
+            }
+        }
+        return List.copyOf(observed.values());
     }
 
     @Transactional(readOnly = true)
@@ -635,20 +685,6 @@ public class BrokerOrderExecutionService {
                                         "Order is not tracked by this application"));
     }
 
-    @Transactional
-    synchronized BrokerOrderResponse reconcile(ExecutionRequestEntity request) {
-        BrokerOrderResponse response = provider.status(request.orderId());
-        BrokerOrderResponse persisted = persist(response, "BROKER_ORDER_STATUS_POLLED");
-        if (request.protective()) {
-            reconcileExitPair(request.parentOrderId());
-            reconcileOutcome(request.parentOrderId());
-        } else {
-            ensureExitOrders(request, persisted);
-            reconcileOutcome(request.orderId());
-        }
-        return persisted;
-    }
-
     private List<ExecutionRequestEntity> reconciliationCandidates() {
         Map<String, ExecutionRequestEntity> candidates = new LinkedHashMap<>();
         requests.findByStatusIn(List.of("PENDING", "OPEN", "PARTIALLY_FILLED", UNKNOWN)).stream()
@@ -667,7 +703,8 @@ public class BrokerOrderExecutionService {
                     entry.realisedPnl() == null
                             || (entry.filledQuantity() > 0
                                     && entry.exitFilledQuantity() < entry.filledQuantity());
-            if (missingProtection || outcomeIncomplete) candidates.put(entry.orderId(), entry);
+            if (entry.hasProtectionIncident() || missingProtection || outcomeIncomplete)
+                candidates.put(entry.orderId(), entry);
         }
         return List.copyOf(candidates.values());
     }
@@ -815,11 +852,11 @@ public class BrokerOrderExecutionService {
             return;
         }
         if (stop != null && failedExit(stop)) {
-            failExitProtection(parent.orderId(), "STOP", "Protective stop is " + stop.status());
+            failExitProtection(parent.orderId(), "STOP", exitFailureReason(stop));
             return;
         }
         if (target != null && failedExit(target)) {
-            failExitProtection(parent.orderId(), "TARGET", "Target order is " + target.status());
+            failExitProtection(parent.orderId(), "TARGET", exitFailureReason(target));
             return;
         }
 
@@ -950,25 +987,26 @@ public class BrokerOrderExecutionService {
                 || UNKNOWN.equals(target.status())) return;
 
         if ("COMPLETE".equals(stop.status())) {
-            cancelExitIfOpen(target);
+            cancelExitIfOpen(target, "Protective stop filled");
             return;
         }
         if ("COMPLETE".equals(target.status())) {
-            cancelExitIfOpen(stop);
+            cancelExitIfOpen(stop, "Target filled");
             return;
         }
         if (failedExit(stop)) {
-            failExitProtection(parentOrderId, "STOP", "Protective stop is " + stop.status());
+            failExitProtection(parentOrderId, "STOP", exitFailureReason(stop));
             return;
         }
         if (failedExit(target)) {
-            failExitProtection(parentOrderId, "TARGET", "Target order is " + target.status());
+            failExitProtection(parentOrderId, "TARGET", exitFailureReason(target));
         }
     }
 
-    private void cancelExitIfOpen(ExecutionRequestEntity exit) {
+    private void cancelExitIfOpen(ExecutionRequestEntity exit, String reason) {
         if (!openExit(exit)) return;
         try {
+            audit.record("EXIT_CANCEL_INTENT", "BROKER_ORDER", exit.orderId(), reason);
             persist(provider.cancel(exit.orderId()), "EXIT_OCO_CANCEL_REQUESTED");
         } catch (RuntimeException error) {
             audit.record(
@@ -1033,39 +1071,93 @@ public class BrokerOrderExecutionService {
         return List.copyOf(responses);
     }
 
+    private void refreshProtectionIncident(ExecutionRequestEntity entry) {
+        if (openExit(entry) || UNKNOWN.equals(entry.status())) return;
+        ExecutionRequestEntity stop =
+                requests.findByParentOrderIdAndExitRole(entry.orderId(), "STOP").orElse(null);
+        ExecutionRequestEntity target =
+                requests.findByParentOrderIdAndExitRole(entry.orderId(), "TARGET").orElse(null);
+        if (!mayStillFill(stop) && !mayStillFill(target) && brokerNetQuantity(entry) == 0) {
+            clearProtectionIncident(entry);
+        }
+    }
+
+    private long brokerNetQuantity(ExecutionRequestEntity entry) {
+        String exchange = entry.exchange() == null ? "NSE" : entry.exchange();
+        String product = entry.product() == null ? "MIS" : entry.product();
+        return provider.positions().stream()
+                .filter(position -> entry.symbol().equalsIgnoreCase(position.symbol()))
+                .filter(position -> exchange.equalsIgnoreCase(position.exchange()))
+                .filter(position -> product.equalsIgnoreCase(position.product()))
+                .mapToLong(BrokerPosition::quantity)
+                .sum();
+    }
+
+    private String exitFailureReason(ExecutionRequestEntity exit) {
+        String brokerReason = exit.response().message();
+        return exit.exitRole()
+                + " order "
+                + exit.orderId()
+                + " is "
+                + exit.status()
+                + ": "
+                + (brokerReason == null || brokerReason.isBlank()
+                        ? "Broker did not provide a reason"
+                        : brokerReason);
+    }
+
     private void failExitProtection(String parentOrderId, String exitRole, String reason) {
-        String detail =
-                reason == null || reason.isBlank() ? "unknown exit-protection failure" : reason;
-        audit.record(
-                "PROTECTIVE_ORDER_FAILED",
-                "BROKER_ORDER",
-                parentOrderId,
-                "exitRole=" + exitRole + ", " + detail);
+        ExecutionRequestEntity entry = requireTracked(parentOrderId);
+        ExecutionRequestEntity stop =
+                requests.findByParentOrderIdAndExitRole(parentOrderId, "STOP").orElse(null);
+        ExecutionRequestEntity target =
+                requests.findByParentOrderIdAndExitRole(parentOrderId, "TARGET").orElse(null);
+        String incident = "exitRole=" + exitRole + ", " + reason;
+
+        long netQuantity;
         try {
-            ExecutionRequestEntity entry = requests.findByOrderId(parentOrderId).orElseThrow();
-            submitSquareOffs(entry);
-        } catch (RuntimeException squareOffError) {
-            audit.record(
-                    "PROTECTIVE_FAILSAFE_SQUARE_OFF_FAILED",
-                    "TRADING_SAFETY",
-                    "GLOBAL",
-                    squareOffError.getMessage());
+            netQuantity = brokerNetQuantity(entry);
+        } catch (RuntimeException error) {
+            recordProtectionIncident(entry, incident + "; Kite position could not be verified");
+            LOG.warn("Unable to verify Kite position for entry {}", parentOrderId, error);
+            return;
         }
-        try {
-            safety.enable(
-                    "Exit protection failed for parent order "
-                            + parentOrderId
-                            + " ("
-                            + exitRole
-                            + "): "
-                            + detail);
-        } catch (RuntimeException safetyError) {
-            audit.record(
-                    "PROTECTIVE_FAILSAFE_KILL_SWITCH_FAILED",
-                    "TRADING_SAFETY",
-                    "GLOBAL",
-                    safetyError.getMessage());
+
+        if (netQuantity == 0 && !openExit(entry) && !UNKNOWN.equals(entry.status())) {
+            cancelExitIfOpen(stop, "Broker position is flat");
+            cancelExitIfOpen(target, "Broker position is flat");
+            if (!mayStillFill(stop) && !mayStillFill(target)) {
+                clearProtectionIncident(entry);
+                return;
+            }
         }
+        if ("TARGET".equals(exitRole)
+                && netQuantity != 0
+                && stop != null
+                && "OPEN".equals(stop.status())
+                && stop.quantity() - stop.filledQuantity() == Math.abs(netQuantity)
+                && (netQuantity > 0 ? "SELL" : "BUY").equals(stop.side())) {
+            clearProtectionIncident(entry);
+            return;
+        }
+
+        recordProtectionIncident(entry, incident);
+    }
+
+    private boolean mayStillFill(ExecutionRequestEntity order) {
+        return order != null && (openExit(order) || UNKNOWN.equals(order.status()));
+    }
+
+    private void recordProtectionIncident(ExecutionRequestEntity entry, String incident) {
+        if (!entry.updateProtectionIncident(incident)) return;
+        requests.save(entry);
+        audit.record("PROTECTIVE_ORDER_FAILED", "BROKER_ORDER", entry.orderId(), incident);
+    }
+
+    private void clearProtectionIncident(ExecutionRequestEntity entry) {
+        if (!entry.updateProtectionIncident(null)) return;
+        requests.save(entry);
+        audit.record("EXIT_PROTECTION_RESOLVED", "BROKER_ORDER", entry.orderId(), entry.symbol());
     }
 
     private BrokerOrderResponse persist(BrokerOrderResponse response, String eventType) {
@@ -1084,7 +1176,10 @@ public class BrokerOrderExecutionService {
                         + ", filledQuantity="
                         + response.filledQuantity()
                         + ", averagePrice="
-                        + response.averagePrice());
+                        + response.averagePrice()
+                        + (response.message() == null || response.message().isBlank()
+                                ? ""
+                                : ", brokerMessage=" + response.message()));
         return response;
     }
 }

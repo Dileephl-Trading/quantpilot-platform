@@ -34,6 +34,8 @@ public interface ExecutionRequestRepository extends JpaRepository<ExecutionReque
     boolean existsBySymbolAndSideAndStatusIn(
             String symbol, String side, Collection<String> statuses);
 
+    boolean existsBySymbolAndProtectionIncidentIsNotNull(String symbol);
+
     boolean existsBySymbolAndStatusIn(String symbol, Collection<String> statuses);
 
     List<ExecutionRequestEntity> findByStatusIn(Collection<String> statuses);

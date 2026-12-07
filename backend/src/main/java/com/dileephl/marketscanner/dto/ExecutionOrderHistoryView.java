@@ -16,6 +16,8 @@ public record ExecutionOrderHistoryView(
         BigDecimal entryAveragePrice,
         String stopOrderId,
         String stopStatus,
+        String stopMessage,
+        String protectionIncident,
         long stopFilledQuantity,
         BigDecimal stopTriggerPrice,
         BigDecimal stopAveragePrice,

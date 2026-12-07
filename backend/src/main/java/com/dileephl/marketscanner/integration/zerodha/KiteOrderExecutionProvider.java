@@ -166,7 +166,7 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         requireRoutingEnabled();
         JsonNode data = send("GET", "/portfolio/positions", "");
         JsonNode net = data.path("net");
-        if (!net.isArray()) return List.of();
+        if (!net.isArray()) throw new IllegalStateException("Kite did not return net positions");
         List<BrokerPosition> positions = new ArrayList<>();
         for (JsonNode row : net) {
             String symbol = row.path("tradingsymbol").asText("");
@@ -266,8 +266,13 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
                 filledQuantity,
                 decimalOrNull(row.path("average_price")),
                 mapped,
-                row.path("status_message").asText(null),
+                brokerStatusMessage(row),
                 now());
+    }
+
+    private String brokerStatusMessage(JsonNode row) {
+        String message = row.path("status_message").asText("");
+        return message.isBlank() ? row.path("status_message_raw").asText(null) : message;
     }
 
     public static final class PlacementRejectedException extends IllegalStateException {
