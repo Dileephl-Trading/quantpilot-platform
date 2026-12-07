@@ -16,6 +16,7 @@ import com.dileephl.marketscanner.ingestion.FiveMinuteCandleAggregator;
 import com.dileephl.marketscanner.ingestion.MarketTick;
 import com.dileephl.marketscanner.integration.marketdata.LiveMarketDataFeed;
 import com.dileephl.marketscanner.integration.marketdata.MarketDataProvider;
+import com.dileephl.marketscanner.model.CandleInterval;
 import com.dileephl.marketscanner.model.LiveMarketTick;
 import com.dileephl.marketscanner.repository.LiveCandleRepository;
 import com.dileephl.marketscanner.repository.LiveSignalRepository;
@@ -29,12 +30,15 @@ import com.dileephl.marketscanner.service.execution.AutomatedExecutionService;
 import com.dileephl.marketscanner.service.marketdata.SectorClassifier;
 
 import jakarta.annotation.PreDestroy;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -71,6 +75,9 @@ public class LiveMarketService {
     private final KiteConnectProperties kiteProperties;
     private final Map<Long, String> symbolsByToken = new HashMap<>();
     private final Map<String, List<Candle>> candlesBySymbol = new HashMap<>();
+    private final Map<Long, List<Candle>> startupHistory = new HashMap<>();
+    private OffsetDateTime startupHistoryCutoff;
+    private CandleInterval startupHistoryInterval;
     private volatile LocalDate manualStopDate;
     private final ExecutorService executionExecutor =
             Executors.newSingleThreadExecutor(
@@ -119,7 +126,8 @@ public class LiveMarketService {
                         .orElseThrow(
                                 () ->
                                         new IllegalArgumentException(
-                                                "Select a symbol from the synced NSE instrument list"));
+                                                "Select a symbol from the synced NSE instrument"
+                                                    + " list"));
         WatchlistEntryEntity entry =
                 watchlistRepository
                         .findByProviderAndInstrumentToken(provider, instrumentToken)
@@ -168,7 +176,8 @@ public class LiveMarketService {
         }
         if (matched == 0) {
             throw new IllegalStateException(
-                    "Sync NSE cash symbols before the default Bank Nifty watchlist can be prepared");
+                    "Sync NSE cash symbols before the default Bank Nifty watchlist can be"
+                        + " prepared");
         }
         return watchlist();
     }
@@ -297,42 +306,63 @@ public class LiveMarketService {
         if (entries.isEmpty())
             throw new IllegalStateException(
                     "Add at least one synced symbol to the live watchlist first");
-        aggregator.reset();
-        symbolsByToken.clear();
-        candlesBySymbol.clear();
         OffsetDateTime now = OffsetDateTime.now(INDIA_OFFSET);
         OffsetDateTime sessionStart =
                 now.toLocalDate().atTime(LocalTime.of(9, 15)).atOffset(INDIA_OFFSET);
+        CandleInterval interval = scannerProperties.getCandleInterval();
+        long elapsed = Duration.between(sessionStart, now).toSeconds();
+        long intervalSeconds = interval.candleDuration().toSeconds();
+        OffsetDateTime cutoff =
+                sessionStart.plusSeconds(elapsed / intervalSeconds * intervalSeconds);
+        if (!cutoff.equals(startupHistoryCutoff) || interval != startupHistoryInterval) {
+            clearStartupHistory();
+            startupHistoryCutoff = cutoff;
+            startupHistoryInterval = interval;
+        }
+
+        for (WatchlistEntryEntity entry : entries) {
+            startupHistory.computeIfAbsent(
+                    entry.getInstrumentToken(),
+                    token ->
+                            marketDataProvider
+                                    .historicalCandles(token, interval, sessionStart, now)
+                                    .stream()
+                                    .filter(
+                                            candle ->
+                                                    !candle.timestamp()
+                                                            .plus(interval.candleDuration())
+                                                            .isAfter(cutoff))
+                                    .sorted(Comparator.comparing(Candle::timestamp))
+                                    .toList());
+        }
+        if (!marketSessionService.isOpenNow()) {
+            clearStartupHistory();
+            throw new IllegalStateException("NSE cash session closed during monitor startup");
+        }
+
+        aggregator.reset();
+        symbolsByToken.clear();
+        candlesBySymbol.clear();
         for (WatchlistEntryEntity entry : entries) {
             symbolsByToken.put(entry.getInstrumentToken(), entry.getSymbol());
-            List<Candle> history =
-                    marketDataProvider.historicalCandles(
-                            entry.getInstrumentToken(),
-                            scannerProperties.getCandleInterval(),
-                            sessionStart,
-                            now);
-            // A provider may include the currently forming candle. Only completed buckets may seed
-            // evaluation.
-            List<Candle> completedHistory =
-                    history.stream()
-                            .filter(
-                                    candle ->
-                                            !candle.timestamp()
-                                                    .plus(
-                                                            scannerProperties
-                                                                    .getCandleInterval()
-                                                                    .candleDuration())
-                                                    .isAfter(now))
-                            .sorted(Comparator.comparing(Candle::timestamp))
-                            .toList();
-            candlesBySymbol.put(entry.getSymbol(), new ArrayList<>(completedHistory));
+            candlesBySymbol.put(
+                    entry.getSymbol(),
+                    new ArrayList<>(startupHistory.get(entry.getInstrumentToken())));
         }
         Set<Long> tokens = Set.copyOf(symbolsByToken.keySet());
         liveFeed.start(tokens, this::acceptTick);
+        clearStartupHistory();
         return liveFeed.status();
     }
 
+    private void clearStartupHistory() {
+        startupHistory.clear();
+        startupHistoryCutoff = null;
+        startupHistoryInterval = null;
+    }
+
     private void stopFeed() {
+        clearStartupHistory();
         liveFeed.stop();
         symbolsByToken.clear();
         candlesBySymbol.clear();

@@ -23,8 +23,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
@@ -34,10 +37,15 @@ public class KiteMarketDataProvider implements MarketDataProvider {
 
     private static final DateTimeFormatter KITE_CANDLE_TIMESTAMP =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssZ");
+    private static final Duration HISTORICAL_REQUEST_SPACING = Duration.ofMillis(500);
     private final KiteConnectProperties properties;
     private final KiteAuthService kiteAuthService;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
+    private long lastHistoricalRequestNanos =
+            System.nanoTime() - HISTORICAL_REQUEST_SPACING.toNanos();
+    private Instant historicalRetryAfter = Instant.EPOCH;
+    private long historicalBackoffSeconds = 5;
 
     @Autowired
     public KiteMarketDataProvider(
@@ -139,18 +147,50 @@ public class KiteMarketDataProvider implements MarketDataProvider {
         }
     }
 
-    private JsonNode executeJson(URI uri) {
-        HttpRequest request = baseRequest(uri).GET().build();
+    private synchronized JsonNode executeJson(URI uri) {
+        if (Instant.now().isBefore(historicalRetryAfter)) {
+            throw new IllegalStateException(
+                    "Kite historical API rate limited; waiting before retry");
+        }
         try {
+            long remaining =
+                    HISTORICAL_REQUEST_SPACING.toNanos()
+                            - (System.nanoTime() - lastHistoricalRequestNanos);
+            if (remaining > 0) Thread.sleep(Duration.ofNanos(remaining));
+            HttpRequest request = baseRequest(uri).GET().build();
+            lastHistoricalRequestNanos = System.nanoTime();
             HttpResponse<String> response =
                     httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 429) {
+                Instant now = Instant.now();
+                historicalRetryAfter = retryAfter(response, now);
+                historicalBackoffSeconds = Math.min(historicalBackoffSeconds * 2, 60);
+                throw new IllegalStateException(
+                        "Kite historical API rate limited; waiting before retry");
+            }
             ensureSuccess(response.statusCode());
+            historicalBackoffSeconds = 5;
             return objectMapper.readTree(response.body());
         } catch (IOException error) {
             throw new IllegalStateException("Unable to call Kite historical API", error);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Kite historical call was interrupted", error);
+        }
+    }
+
+    private Instant retryAfter(HttpResponse<?> response, Instant now) {
+        Instant fallback = now.plusSeconds(historicalBackoffSeconds);
+        String value = response.headers().firstValue("Retry-After").orElse("").trim();
+        try {
+            Instant retry =
+                    value.matches("[0-9]{1,10}")
+                            ? now.plusSeconds(Long.parseLong(value))
+                            : ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME)
+                                    .toInstant();
+            return retry.isAfter(fallback) ? retry : fallback;
+        } catch (DateTimeParseException error) {
+            return fallback;
         }
     }
 
