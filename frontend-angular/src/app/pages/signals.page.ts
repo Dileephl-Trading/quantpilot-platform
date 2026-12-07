@@ -24,7 +24,7 @@ export class SignalsPage {
         },
         {
           "key": "candleStart",
-          "label": "Time IST",
+          "label": "Candle start (IST)",
           "format": "time"
         },
         {
@@ -42,6 +42,8 @@ export class SignalsPage {
           "key": "symbol",
           "label": "Symbol"
         },
+        { "key": "candleStart", "label": "Candle start (IST)", "format": "time" },
+        { "key": "updatedAt", "label": "Decision updated (IST)", "format": "time" },
         {
           "key": "decision",
           "label": "Decision",
