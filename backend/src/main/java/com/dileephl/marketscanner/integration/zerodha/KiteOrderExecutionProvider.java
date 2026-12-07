@@ -13,6 +13,7 @@ import com.dileephl.marketscanner.service.zerodha.KiteAuthService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -24,9 +25,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -34,6 +37,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Kite order adapter. It is feature-gated and never called while routing is disabled. */
 @Component
@@ -43,13 +47,24 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
     private final KiteConnectProperties properties;
     private final KiteAuthService authService;
     private final ObjectMapper mapper;
-    private final HttpClient client = HttpClient.newBuilder().build();
+    private final HttpClient client;
+    private final AtomicReference<Instant> readRetryAt = new AtomicReference<>(Instant.EPOCH);
 
+    @Autowired
     public KiteOrderExecutionProvider(
             KiteConnectProperties properties, KiteAuthService authService, ObjectMapper mapper) {
+        this(properties, authService, mapper, HttpClient.newBuilder().build());
+    }
+
+    KiteOrderExecutionProvider(
+            KiteConnectProperties properties,
+            KiteAuthService authService,
+            ObjectMapper mapper,
+            HttpClient client) {
         this.properties = properties;
         this.authService = authService;
         this.mapper = mapper;
+        this.client = client;
     }
 
     @Override
@@ -281,7 +296,36 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         }
     }
 
+    public static final class ReadRateLimitedException extends IllegalStateException {
+        private ReadRateLimitedException(Instant retryAt) {
+            super(
+                    "Kite order API read rate limited (HTTP 429); retry after "
+                            + retryAt.atOffset(ZoneOffset.ofHoursMinutes(5, 30)));
+        }
+    }
+
+    private Instant readRetryAt(HttpResponse<?> response) {
+        Instant now = Instant.now();
+        String retryAfter = response.headers().firstValue("Retry-After").orElse("");
+        Instant fallback = now.plusSeconds(5);
+        try {
+            Instant retry =
+                    retryAfter.matches("[0-9]{1,10}")
+                            ? now.plusSeconds(Long.parseLong(retryAfter))
+                            : ZonedDateTime.parse(retryAfter, DateTimeFormatter.RFC_1123_DATE_TIME)
+                                    .toInstant();
+            return retry.isAfter(fallback) ? retry : fallback;
+        } catch (DateTimeParseException ignored) {
+            return fallback;
+        }
+    }
+
     private JsonNode send(String method, String path, String body) {
+        boolean read = "GET".equals(method);
+        Instant retryAt = readRetryAt.get();
+        if (read && Instant.now().isBefore(retryAt)) {
+            throw new ReadRateLimitedException(retryAt);
+        }
         HttpRequest.Builder builder =
                 HttpRequest.newBuilder(URI.create(properties.getApiBaseUrl() + path))
                         .header("X-Kite-Version", "3")
@@ -304,6 +348,14 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         try {
             HttpResponse<String> response =
                     client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            if (read && response.statusCode() == 429) {
+                Instant serverRetryAt = readRetryAt(response);
+                Instant blockedUntil =
+                        readRetryAt.accumulateAndGet(
+                                serverRetryAt,
+                                (current, next) -> current.isAfter(next) ? current : next);
+                throw new ReadRateLimitedException(blockedUntil);
+            }
             JsonNode root = mapper.readTree(response.body());
             String message = root.path("message").asText("");
             if (response.statusCode() == 403

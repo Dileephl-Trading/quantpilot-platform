@@ -8,6 +8,7 @@ import com.dileephl.marketscanner.dto.BrokerOrderResponse;
 import com.dileephl.marketscanner.dto.OrderPreview;
 import com.dileephl.marketscanner.entity.AutomationSafetyStateEntity;
 import com.dileephl.marketscanner.entity.MarketInstrumentEntity;
+import com.dileephl.marketscanner.integration.zerodha.KiteOrderExecutionProvider;
 import com.dileephl.marketscanner.model.BrokerOrderStatus;
 import com.dileephl.marketscanner.model.CandleInterval;
 import com.dileephl.marketscanner.model.OrderSide;
@@ -158,7 +159,7 @@ public class AutomatedExecutionService {
                         + "-"
                         + signal.type();
         String analysis = describeSignal(signal);
-        boolean brokerAttempted = false;
+        boolean submissionUncertain = false;
         safeRecord(
                 provider,
                 instrumentToken,
@@ -305,7 +306,6 @@ public class AutomatedExecutionService {
                             + liveCheck.tradesToday()
                             + ", occupiedSlots="
                             + liveCheck.occupiedPositionSlots());
-            brokerAttempted = true;
             BrokerOrderResponse response = execution.place(signalKey, request);
             if (response.status() == BrokerOrderStatus.REJECTED) {
                 safeRecord(
@@ -320,6 +320,7 @@ public class AutomatedExecutionService {
                 return;
             }
             if (response.orderId() == null) {
+                submissionUncertain = response.status() == BrokerOrderStatus.UNKNOWN;
                 throw new IllegalStateException(response.message());
             }
             safeRecord(
@@ -347,14 +348,13 @@ public class AutomatedExecutionService {
                             + quantity);
         } catch (RuntimeException error) {
             String eventType =
-                    brokerAttempted ? "AUTOMATED_ORDER_UNCERTAIN" : "AUTOMATED_ORDER_SKIPPED";
-            String decision = brokerAttempted ? "ORDER_UNCERTAIN" : "BLOCKED";
-            String finalAnalysis =
-                    analysis
-                            + "\n\nDecision: "
-                            + decision
-                            + "\nReason: "
-                            + safe(error.getMessage());
+                    submissionUncertain ? "AUTOMATED_ORDER_UNCERTAIN" : "AUTOMATED_ORDER_SKIPPED";
+            String decision = submissionUncertain ? "ORDER_UNCERTAIN" : "BLOCKED";
+            String reason = safe(error.getMessage());
+            if (error instanceof KiteOrderExecutionProvider.ReadRateLimitedException) {
+                reason = "Blocked before submission — " + reason;
+            }
+            String finalAnalysis = analysis + "\n\nDecision: " + decision + "\nReason: " + reason;
             safeRecord(
                     provider,
                     instrumentToken,
@@ -364,7 +364,7 @@ public class AutomatedExecutionService {
                     decision,
                     finalAnalysis,
                     null);
-            if (brokerAttempted) {
+            if (submissionUncertain) {
                 AutomationSafetyStateEntity state = currentSafetyState();
                 state.markUncertain(safe(error.getMessage()));
                 safetyStates.save(state);

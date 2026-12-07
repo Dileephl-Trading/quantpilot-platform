@@ -97,9 +97,12 @@ public class ExecutionPreviewService {
         boolean allowed = reasons.isEmpty();
         if (allowed)
             reasons.add(
-                    profile.mode() == TradingMode.PAPER
-                            ? "Paper order may be recorded; no broker request will be sent"
-                            : "Dry-run order intent approved; no broker request will be sent");
+                    switch (profile.mode()) {
+                        case PAPER -> "Paper order may be recorded; no broker request will be sent";
+                        case LIVE ->
+                                "Live risk preview passed; final broker checks are still required";
+                        default -> "Dry-run order intent approved; no broker request will be sent";
+                    });
         return new OrderPreview(
                 allowed,
                 maximumQuantity,
