@@ -34,6 +34,7 @@ import com.dileephl.marketscanner.service.audit.AuditTrailService;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -47,6 +48,9 @@ class BrokerSubmissionRecoveryTest {
     private final KiteOrderExecutionProvider kite = mock(KiteOrderExecutionProvider.class);
     private final ExecutionRequestRepository requests = mock(ExecutionRequestRepository.class);
     private final BrokerSubmissionStore submissions = mock(BrokerSubmissionStore.class);
+
+    private final AuditTrailService audit = mock(AuditTrailService.class);
+    private final SafetyService safety = mock(SafetyService.class);
 
     @Test
     void recoversTimedOutStopEvenWhenFirstLookupMissesAndServiceRestarts() {
@@ -122,6 +126,156 @@ class BrokerSubmissionRecoveryTest {
         assertEquals(6, sent.getValue().quantity());
     }
 
+    @Test
+    void missingBrokerStatusForOneOrderDoesNotHideTheNextFill() {
+        BrokerOrderRequest request =
+                new BrokerOrderRequest(
+                        "SBIN",
+                        OrderSide.BUY,
+                        2,
+                        "LIMIT",
+                        BigDecimal.valueOf(1000),
+                        null,
+                        "MIS",
+                        "NSE",
+                        "DAY",
+                        BigDecimal.valueOf(995));
+        OffsetDateTime now = OffsetDateTime.now();
+        BrokerOrderResponse pending =
+                new BrokerOrderResponse(
+                        "first",
+                        "SBIN",
+                        OrderSide.BUY,
+                        2,
+                        0,
+                        null,
+                        BrokerOrderStatus.OPEN,
+                        "",
+                        now);
+        ExecutionRequestEntity first = ExecutionRequestEntity.from("first", request, pending);
+        BrokerOrderResponse secondPending =
+                new BrokerOrderResponse(
+                        "second",
+                        "SBIN",
+                        OrderSide.BUY,
+                        2,
+                        0,
+                        null,
+                        BrokerOrderStatus.OPEN,
+                        "",
+                        now);
+        ExecutionRequestEntity second =
+                ExecutionRequestEntity.from("second", request, secondPending);
+        BrokerOrderResponse fill =
+                new BrokerOrderResponse(
+                        "second",
+                        "SBIN",
+                        OrderSide.BUY,
+                        2,
+                        2,
+                        BigDecimal.valueOf(1000),
+                        BrokerOrderStatus.COMPLETE,
+                        "",
+                        now);
+
+        when(requests.findByStatusIn(any())).thenReturn(List.of(first, second));
+        when(requests.findByOrderId("second")).thenReturn(Optional.of(second));
+        when(kite.status("first")).thenThrow(new IllegalStateException("Kite timeout"));
+        when(kite.status("second")).thenReturn(fill);
+
+        assertEquals(List.of(fill), service().reconcileTrackedOrders());
+        assertEquals(2, second.filledQuantity());
+        verify(requests).save(second);
+    }
+
+    @Test
+    void rejectedStopBlocksOnlyItsSymbolAndRecordsOneIncidentUntilFlat() {
+        var now = OffsetDateTime.now();
+        var request =
+                new BrokerOrderRequest(
+                        "SBIN",
+                        OrderSide.BUY,
+                        2,
+                        "LIMIT",
+                        BigDecimal.valueOf(1000),
+                        null,
+                        "MIS",
+                        "NSE",
+                        "DAY",
+                        BigDecimal.valueOf(995));
+        var stopRequest =
+                new BrokerOrderRequest(
+                        "SBIN",
+                        OrderSide.SELL,
+                        2,
+                        "SL-M",
+                        null,
+                        BigDecimal.valueOf(995),
+                        "MIS",
+                        "NSE",
+                        "DAY",
+                        BigDecimal.valueOf(995));
+        var entryFill =
+                new BrokerOrderResponse(
+                        "entry",
+                        "SBIN",
+                        OrderSide.BUY,
+                        2,
+                        2,
+                        BigDecimal.valueOf(1000),
+                        BrokerOrderStatus.COMPLETE,
+                        "",
+                        now);
+        var stopRejection =
+                new BrokerOrderResponse(
+                        "stop",
+                        "SBIN",
+                        OrderSide.SELL,
+                        2,
+                        0,
+                        null,
+                        BrokerOrderStatus.REJECTED,
+                        "Invalid trigger",
+                        now);
+        var entry = ExecutionRequestEntity.from("entry-key", request, entryFill);
+        var stop =
+                ExecutionRequestEntity.fromProtective(
+                        "stop-key", stopRequest, stopRejection, "entry");
+        when(requests.findByProtectiveFalseAndStatusIn(any())).thenReturn(List.of(entry));
+        when(requests.findByParentOrderIdAndExitRole("entry", "STOP"))
+                .thenReturn(Optional.of(stop));
+        when(requests.findByOrderId("entry")).thenReturn(Optional.of(entry));
+        when(kite.status("entry")).thenReturn(entryFill);
+        when(kite.positions())
+                .thenReturn(List.of(new BrokerPosition("SBIN", "NSE", "MIS", 2, null)));
+
+        var service = service();
+        service.reconcileTrackedOrders();
+        service.reconcileTrackedOrders();
+        assertTrue(entry.hasProtectionIncident());
+        verify(audit)
+                .record(
+                        "PROTECTIVE_ORDER_FAILED",
+                        "BROKER_ORDER",
+                        "entry",
+                        "exitRole=STOP, STOP order stop is REJECTED: Invalid trigger");
+        verify(safety, never()).enable(anyString());
+
+        when(kite.positions()).thenReturn(List.of());
+        service.reconcileTrackedOrders();
+        assertTrue(!entry.hasProtectionIncident());
+    }
+
+    private PlatformTransactionManager transactionManager() {
+        var manager = mock(PlatformTransactionManager.class);
+        when(manager.getTransaction(any()))
+                .thenAnswer(
+                        invocation ->
+                                new org.springframework.transaction.support
+                                        .SimpleTransactionStatus());
+        return manager;
+    }
+
     private BrokerOrderExecutionService service() {
         TradingProfileService profiles = mock(TradingProfileService.class);
         TradingProfile profile = mock(TradingProfile.class);
@@ -133,16 +287,17 @@ class BrokerSubmissionRecoveryTest {
                 profiles,
                 mock(ExecutionPreviewService.class),
                 kite,
-                mock(SafetyService.class),
+                safety,
                 requests,
                 mock(ExecutionOrderEventRepository.class),
-                mock(AuditTrailService.class),
+                audit,
                 mock(LiveOrderRiskService.class),
                 properties,
                 new LiveExecutionProperties(),
                 new AutomatedExecutionProperties(),
                 mock(MarketInstrumentRepository.class),
                 mock(ExecutionTradeRepository.class),
-                submissions);
+                submissions,
+                transactionManager());
     }
 }

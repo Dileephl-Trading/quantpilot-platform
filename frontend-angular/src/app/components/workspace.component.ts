@@ -48,7 +48,7 @@ export class WorkspaceComponent implements OnInit {
     void this.reload();
     const refreshMs = this.definition().refreshMs;
     if (refreshMs) {
-      const timer = window.setInterval(() => { if (!this.busy()) void this.reload(); }, refreshMs);
+      const timer = window.setInterval(() => { if (!document.hidden && !this.busy()) void this.reload(); }, refreshMs);
       this.destroy.onDestroy(() => window.clearInterval(timer));
     }
   }

@@ -9,6 +9,7 @@ import { Workspace } from '../models/workspace';
 export class OrdersPage {
   readonly definition: Workspace = {
   "title": "Order history",
+  "refreshMs": 5000,
   "datasets": [
     {
       "title": "Order lifecycle",
@@ -38,6 +39,9 @@ export class OrdersPage {
           "key": "stopStatus",
           "label": "Stop"
         },
+        { "key": "stopOrderId", "label": "Stop order ID" },
+        { "key": "stopMessage", "label": "Stop details" },
+        { "key": "protectionIncident", "label": "Protection alert" },
         {
           "key": "targetStatus",
           "label": "Target"

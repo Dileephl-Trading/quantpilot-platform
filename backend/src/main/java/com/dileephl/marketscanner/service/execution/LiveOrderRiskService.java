@@ -58,6 +58,9 @@ public class LiveOrderRiskService {
         }
 
         String symbol = request.symbol().trim().toUpperCase(Locale.ROOT);
+        if (requests.existsBySymbolAndProtectionIncidentIsNotNull(symbol)) {
+            reasons.add("An unresolved exit-protection incident blocks new entries for " + symbol);
+        }
         OffsetDateTime start = startOfDay(now == null ? OffsetDateTime.now(INDIA) : now);
         List<ExecutionRequestEntity> today =
                 requests.findByCreatedAtGreaterThanEqualOrderByCreatedAtDesc(start);

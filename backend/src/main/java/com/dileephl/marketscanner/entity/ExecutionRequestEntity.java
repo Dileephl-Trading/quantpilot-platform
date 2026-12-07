@@ -16,6 +16,7 @@ import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -87,6 +88,9 @@ public class ExecutionRequestEntity {
 
     @Column(nullable = false, columnDefinition = "TEXT")
     private String message;
+
+    @Column(columnDefinition = "TEXT")
+    private String protectionIncident;
 
     @Column(nullable = false)
     private OffsetDateTime createdAt;
@@ -375,6 +379,8 @@ public class ExecutionRequestEntity {
                 averagePrice,
                 stop == null ? null : stop.orderId(),
                 stop == null ? null : stop.status(),
+                stop == null ? null : stop.exitMessage(),
+                protectionIncident,
                 stop == null ? 0 : stop.filledQuantity(),
                 stop == null ? null : stop.triggerPrice(),
                 stop == null ? null : stop.averagePrice(),
@@ -392,6 +398,24 @@ public class ExecutionRequestEntity {
                 message,
                 createdAt,
                 updatedAt);
+    }
+
+    public boolean updateProtectionIncident(String incident) {
+        if (Objects.equals(protectionIncident, incident)) return false;
+        protectionIncident = incident;
+        return true;
+    }
+
+    public boolean hasProtectionIncident() {
+        return protectionIncident != null;
+    }
+
+    private String exitMessage() {
+        if (message != null && !message.isBlank()) return message;
+        if ("CANCELLED".equals(status) || "REJECTED".equals(status)) {
+            return "Broker did not provide a reason";
+        }
+        return null;
     }
 
     public boolean matches(BrokerOrderRequest request) {
