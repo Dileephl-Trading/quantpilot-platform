@@ -1,0 +1,268 @@
+package com.dileephl.marketscanner.service.strategy;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.dileephl.marketscanner.config.AutomatedExecutionProperties;
+import com.dileephl.marketscanner.config.MarketSessionProperties;
+import com.dileephl.marketscanner.config.ScannerProperties;
+import com.dileephl.marketscanner.dto.StrategyResearchView.Request;
+import com.dileephl.marketscanner.model.OrderSide;
+import com.dileephl.marketscanner.model.TradingMode;
+import com.dileephl.marketscanner.model.TradingProfile;
+import com.dileephl.marketscanner.service.SignalEngine.Candle;
+import com.dileephl.marketscanner.service.strategy.StrategySignals.Candidate;
+
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+class StrategyResearchTest {
+    private static final OffsetDateTime OPEN = OffsetDateTime.parse("2026-12-07T09:15:00+05:30");
+
+    @Test
+    void distinguishesFreshContinuationAndConfirmedRetestFromAnAlreadyExtendedSignal() {
+        var history = opening();
+        var rules = new StrategySignals(settings(), new TimeMatchedVolume());
+
+        history.add(bar(5, "100.1", "101.2", "99.8", "101.1", 300));
+        assertThat(variants(rules.evaluate("SBIN", history)))
+                .containsExactly(StrategyVariant.CURRENT_SCANNER, StrategyVariant.FRESH_BREAKOUT);
+
+        history.add(bar(6, "101.1", "102", "101", "101.9", 650));
+        assertThat(variants(rules.evaluate("SBIN", history)))
+                .containsExactly(StrategyVariant.CURRENT_SCANNER);
+
+        history.add(bar(7, "101", "101.2", "100.10", "100.90", 100));
+        assertThat(variants(rules.evaluate("SBIN", history)))
+                .containsExactly(StrategyVariant.CONFIRMED_RETEST);
+    }
+
+    @Test
+    void invalidatesTheRetestAfterClosingBackInsideTheRangeAndOnExpiry() {
+        var insideHistory = opening();
+        var inside = new StrategySignals(settings(), new TimeMatchedVolume());
+        insideHistory.add(bar(5, "100.1", "101.2", "99.8", "101.1", 300));
+        inside.evaluate("SBIN", insideHistory);
+        insideHistory.add(bar(6, "100.8", "101", "99.5", "99.9", 100));
+        inside.evaluate("SBIN", insideHistory);
+        insideHistory.add(bar(7, "99.9", "100.8", "99.9", "100.55", 100));
+        assertThat(variants(inside.evaluate("SBIN", insideHistory)))
+                .doesNotContain(StrategyVariant.CONFIRMED_RETEST);
+
+        var expiredHistory = opening();
+        var expired = new StrategySignals(settings(), new TimeMatchedVolume());
+        expiredHistory.add(bar(5, "100.1", "101.2", "99.8", "101.1", 300));
+        expired.evaluate("SBIN", expiredHistory);
+        for (int slot = 6; slot < 9; slot++) {
+            expiredHistory.add(bar(slot, "101.1", "101.2", "101", "101.1", 100));
+            expired.evaluate("SBIN", expiredHistory);
+        }
+        expiredHistory.add(bar(9, "101", "101.2", "100.1", "100.55", 100));
+        assertThat(variants(expired.evaluate("SBIN", expiredHistory)))
+                .doesNotContain(StrategyVariant.CONFIRMED_RETEST);
+    }
+
+    @Test
+    void ranksTheBestSectorCandidateUsingTheSameBatchAndPriorTimeMatchedVolume() {
+        var volume = new TimeMatchedVolume();
+        var first = bar(5, "100.1", "101.20", "99.8", "101.1", 300);
+        var second = bar(5, "100.1", "101.95", "99.8", "101.8", 300);
+        for (int day = 1; day <= 5; day++) {
+            volume.record("SBIN", dated(first, -day, 90));
+            volume.record("ICICIBANK", dated(second, -day, 90));
+        }
+        volume.record("SBIN", dated(first, 0, 5000));
+        assertThat(volume.average("SBIN", first)).isEqualByComparingTo("90");
+
+        StrategyDay day = new StrategyDay(settings(), volume);
+        day.seed("SBIN", opening());
+        day.seed("ICICIBANK", opening());
+        var available = first.timestamp().plusMinutes(5);
+        day.onCompletedBars(Map.of("SBIN", first, "ICICIBANK", second), available);
+        day.onQuote("SBIN", available.plusSeconds(5), bd("101.05"), bd("101.08"));
+        day.onQuote("ICICIBANK", available.plusSeconds(5), bd("101.72"), bd("101.76"));
+
+        var ranked = day.book(StrategyVariant.SECTOR_RANKED);
+        assertThat(ranked.candidates()).isEqualTo(2);
+        assertThat(ranked.openPositions()).isEqualTo(1);
+        assertThat(day.book(StrategyVariant.TIME_MATCHED_VOLUME).openPositions()).isEqualTo(2);
+        day.onQuote("SBIN", available.plusSeconds(10), bd("99"), bd("99.02"));
+        day.onQuote("ICICIBANK", available.plusSeconds(10), bd("99"), bd("99.02"));
+        assertThat(ranked.trades())
+                .extracting(StrategyBook.Trade::symbol)
+                .containsExactly("ICICIBANK");
+    }
+
+    @Test
+    void considersAFailedBreakoutOnlyWhenThereIsRoomBackToVwap() {
+        var history = opening();
+        var rules = new StrategySignals(settings(), new TimeMatchedVolume());
+        history.add(bar(5, "99.3", "99.5", "98.8", "99", 100));
+        history.add(bar(6, "99", "99.4", "98.8", "99", 100));
+        history.add(bar(7, "99.9", "100.14", "99.75", "100.13", 180));
+        rules.evaluate("SBIN", history);
+        history.add(bar(8, "100.13", "100.14", "99.78", "99.97", 100));
+
+        assertThat(rules.evaluate("SBIN", history))
+                .singleElement()
+                .satisfies(
+                        candidate -> {
+                            assertThat(candidate.variant())
+                                    .isEqualTo(StrategyVariant.FAILED_BREAKOUT_REVERSAL);
+                            assertThat(candidate.side()).isEqualTo(OrderSide.SELL);
+                            assertThat(candidate.target()).isLessThan(candidate.limit());
+                            assertThat(candidate.stop()).isEqualByComparingTo("100.14");
+                        });
+    }
+
+    @Test
+    void appliesQuoteTimingEntryExpiryConservativeIntraminuteExitsAndCharges() {
+        var book = new StrategyBook(StrategyVariant.FRESH_BREAKOUT, settings());
+        var signalTime = OPEN.plusMinutes(32);
+        var signal =
+                new Candidate(
+                        StrategyVariant.FRESH_BREAKOUT,
+                        "SBIN",
+                        "BANKING",
+                        OrderSide.BUY,
+                        signalTime,
+                        bd("100"),
+                        bd("99"),
+                        null,
+                        bd("2"),
+                        bd("2"),
+                        bd("0.01"));
+        book.offer(signal, signalTime);
+        book.onOpen("SBIN", signalTime, bd("99.90"), bd("99.90"));
+        assertThat(book.openPositions()).isZero();
+        book.onOpen("SBIN", signalTime.plusMinutes(1), bd("99.90"), bd("99.90"));
+        assertThat(book.openPositions()).isOne();
+        book.onIntraminute(
+                "SBIN",
+                new Candle(
+                        signalTime.plusMinutes(1),
+                        bd("99.90"),
+                        bd("105"),
+                        bd("98"),
+                        bd("100"),
+                        500));
+        var trade = book.trades().getFirst();
+        assertThat(trade.reason()).isEqualTo("STOP");
+        assertThat(trade.netPnl()).isLessThan(trade.grossPnl());
+
+        var expired = new StrategyBook(StrategyVariant.FRESH_BREAKOUT, settings());
+        expired.offer(signal, signalTime);
+        expired.onOpen("SBIN", signalTime.plusMinutes(2), bd("99.90"), bd("99.90"));
+        assertThat(expired.openPositions()).isZero();
+    }
+
+    @Test
+    void splitsDevelopmentAndValidationByCompletedSession() {
+        LocalDate start = OPEN.toLocalDate();
+        var request =
+                new Request(List.of("SBIN"), start, start.plusDays(1), start.plusDays(1), bd("1"));
+        var replay = new StrategyReplay(request, settings());
+        var minutes = new ArrayList<Candle>();
+        for (int day = 0; day <= 1; day++) {
+            for (var candle : opening()) {
+                for (int i = 0; i < 5; i++) {
+                    minutes.add(
+                            new Candle(
+                                    candle.timestamp().plusDays(day).plusMinutes(i),
+                                    candle.open(),
+                                    candle.high(),
+                                    candle.low(),
+                                    candle.close(),
+                                    candle.volume() / 5));
+                }
+            }
+            var breakout = bar(5, "100.1", "101.2", "99.8", "101.1", 300);
+            for (int i = 0; i < 5; i++) {
+                minutes.add(
+                        new Candle(
+                                breakout.timestamp().plusDays(day).plusMinutes(i),
+                                breakout.open(),
+                                breakout.high(),
+                                breakout.low(),
+                                breakout.close(),
+                                60));
+            }
+            var entry = OPEN.plusDays(day).plusMinutes(31);
+            minutes.add(
+                    new Candle(entry, bd("100.90"), bd("103.4"), bd("100.85"), bd("103.3"), 1000));
+        }
+        replay.acceptChunk(Map.of("SBIN", minutes));
+        var result = replay.report().strategies().getFirst();
+        assertThat(result.development().sessions()).isEqualTo(1);
+        assertThat(result.validation().sessions()).isEqualTo(1);
+        assertThat(result.development().trades()).isEqualTo(1);
+        assertThat(result.validation().trades()).isEqualTo(1);
+        assertThat(result.validation().netPnl()).isPositive();
+        assertThat(replay.report().missingMinuteBars()).isPositive();
+    }
+
+    private List<StrategyVariant> variants(List<Candidate> candidates) {
+        return candidates.stream().map(Candidate::variant).toList();
+    }
+
+    private StrategyResearchParameters settings() {
+        ScannerProperties scanner = new ScannerProperties();
+        scanner.setOpeningRangeCandles(2);
+        scanner.setVolumeLookback(2);
+        scanner.setMinimumCandles(5);
+        var session = new MarketSessionProperties();
+        session.setNewEntryStart(LocalTime.of(9, 30));
+        var automation = new AutomatedExecutionProperties();
+        automation.setMaxOrderQuantity(10);
+        var profile =
+                new TradingProfile(
+                        TradingMode.PAPER,
+                        "KITE",
+                        "NSE",
+                        "CASH",
+                        "MIS",
+                        bd("100000"),
+                        bd("100"),
+                        bd("1000"),
+                        30,
+                        10,
+                        0,
+                        false);
+        return StrategyResearchParameters.snapshot(scanner, session, automation, profile, bd("1"));
+    }
+
+    private List<Candle> opening() {
+        return new ArrayList<>(
+                List.of(
+                        bar(0, "99.25", "100", "98", "99.6", 100),
+                        bar(1, "99.50", "99.90", "99", "99.8", 100),
+                        bar(2, "99.80", "100", "99", "99.2", 100),
+                        bar(3, "99.20", "99.70", "98.8", "99.3", 100),
+                        bar(4, "99.30", "99.80", "98.9", "99.5", 100)));
+    }
+
+    private Candle bar(int slot, String open, String high, String low, String close, long volume) {
+        return new Candle(
+                OPEN.plusMinutes(5L * slot), bd(open), bd(high), bd(low), bd(close), volume);
+    }
+
+    private Candle dated(Candle candle, int days, long volume) {
+        return new Candle(
+                candle.timestamp().plusDays(days),
+                candle.open(),
+                candle.high(),
+                candle.low(),
+                candle.close(),
+                volume);
+    }
+
+    private BigDecimal bd(String value) {
+        return new BigDecimal(value);
+    }
+}

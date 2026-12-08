@@ -1,0 +1,172 @@
+<h1>Strategy research</h1>
+<nav class="research-tabs" aria-label="Strategy research views">
+  <button mat-button [class.selected]="mode() === 'replay'" [attr.aria-pressed]="mode() === 'replay'" (click)="selectMode('replay')">Historical replay</button>
+  <button mat-button [class.selected]="mode() === 'volume'" [attr.aria-pressed]="mode() === 'volume'" (click)="selectMode('volume')">Volume audit</button>
+  <button mat-button [class.selected]="mode() === 'paper'" [attr.aria-pressed]="mode() === 'paper'" (click)="selectMode('paper')">Live paper</button>
+</nav>
+@if (error()) { <p role="alert" class="error">{{error()}}</p> }
+
+@switch (mode()) {
+  @case ('replay') {
+    <section class="panel">
+      <form class="filters" (ngSubmit)="runReplay()">
+        <mat-form-field appearance="outline" class="symbols">
+          <mat-label>NSE symbols</mat-label>
+          <input matInput name="symbols" [(ngModel)]="symbols" required>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>From (IST)</mat-label>
+          <input matInput type="date" name="from" [(ngModel)]="from" [max]="maxDate" required>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>To (IST)</mat-label>
+          <input matInput type="date" name="to" [(ngModel)]="to" [max]="maxDate" required>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Validation starts (IST)</mat-label>
+          <input matInput type="date" name="validationFrom" [(ngModel)]="validationFrom" [min]="from" [max]="to" required>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Slippage per side (bps)</mat-label>
+          <input matInput type="number" name="slippage" [(ngModel)]="slippageBps" min="0" max="100" step="0.1">
+        </mat-form-field>
+        <button mat-flat-button type="submit" [disabled]="busy() || job()?.status === 'RUNNING' || !symbols || !from || !to || !validationFrom">Run replay</button>
+      </form>
+      @if (job()?.message; as message) {
+        <p role="status" [class.error]="job()?.status === 'FAILED'">{{message}}</p>
+      } @else {
+        <p class="muted">Uses Kite minute candles and the current profile's paper sizing limits.</p>
+      }
+    </section>
+    @if (job()?.report; as report) {
+      <section class="panel">
+        <div class="results-heading">
+          <div>
+            <h2>Strategy comparison</h2>
+            <p class="muted">{{report.request.symbols.join(', ')}} · {{report.request.from}} to {{report.request.to}} · Validation from {{report.request.validationFrom}}</p>
+          </div>
+          <mat-form-field appearance="outline">
+            <mat-label>Results period</mat-label>
+            <mat-select [(ngModel)]="period">
+              <mat-option value="validation">Validation</mat-option>
+              <mat-option value="development">Development</mat-option>
+            </mat-select>
+          </mat-form-field>
+        </div>
+        @if (report.missingMinuteBars || report.symbolsWithNoData) {
+          <p class="muted">{{report.missingMinuteBars | number}} missing minute bars · {{report.symbolsWithNoData}} symbols without data</p>
+        }
+        <div class="table-wrap results-scroll" tabindex="0" role="region" aria-label="Historical strategy results">
+          <table class="data-table">
+            <thead><tr>
+              <th scope="col">Strategy</th><th scope="col" class="number">Sessions</th><th scope="col" class="number">Candidates</th><th scope="col" class="number">Trades</th>
+              <th scope="col" class="number">Win rate</th><th scope="col" class="number">Net P&amp;L</th><th scope="col" class="number">Net / trade</th>
+              <th scope="col" class="number">Net / session</th><th scope="col" class="number">Drawdown</th><th scope="col" class="number">Worst session</th><th scope="col" class="number">Early stops</th>
+            </tr></thead>
+            <tbody>
+              @for (row of report.strategies; track row.strategy) {
+                @let result = row[period];
+                <tr>
+                  <th scope="row">
+                    {{strategyNames[row.strategy] || row.strategy}}
+                    @if (result.trades) {
+                      <details>
+                        <summary>By side and sector</summary>
+                        @for (slice of result.bySide; track slice.name) {
+                          <div>{{slice.name}} · {{slice.trades}} trades · {{slice.netPnl | currency:'INR':'symbol':'1.2-2'}}</div>
+                        }
+                        @for (slice of result.bySector; track slice.name) {
+                          <div>{{slice.name}} · {{slice.trades}} trades · {{slice.netPnl | currency:'INR':'symbol':'1.2-2'}}</div>
+                        }
+                        @if (result.exitsWithMissingData) { <div>{{result.exitsWithMissingData}} exits estimated from last available bar</div> }
+                      </details>
+                    }
+                  </th>
+                  <td class="number">{{result.sessions}}</td><td class="number">{{result.candidates | number}}</td><td class="number">{{result.trades | number}}</td>
+                  <td class="number">{{result.trades ? ((result.wins / result.trades * 100 | number:'1.1-1') + '%') : '—'}}</td>
+                  <td class="number" [class.error]="result.netPnl < 0">{{result.netPnl | currency:'INR':'symbol':'1.2-2'}}</td>
+                  <td class="number">{{result.netPerTrade | currency:'INR':'symbol':'1.2-2'}}</td>
+                  <td class="number">{{result.netPerSession | currency:'INR':'symbol':'1.2-2'}}</td>
+                  <td class="number">{{result.maxDailyDrawdown | currency:'INR':'symbol':'1.2-2'}}</td>
+                  <td class="number">{{result.worstSession | currency:'INR':'symbol':'1.2-2'}}</td>
+                  <td class="number">{{result.earlyStops}}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <details class="assumptions">
+          <summary>Replay assumptions</summary>
+          <ul>@for (item of report.assumptions; track item) { <li>{{item}}</li> }</ul>
+        </details>
+      </section>
+    }
+  }
+  @case ('volume') {
+    <section class="panel">
+      <form class="filters" (ngSubmit)="compareVolume()">
+        <mat-form-field appearance="outline">
+          <mat-label>NSE symbol</mat-label>
+          <input matInput name="symbol" [(ngModel)]="auditSymbol" required>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Trading date (IST)</mat-label>
+          <input matInput type="date" name="auditDate" [(ngModel)]="auditDate" [min]="firstAuditDate" [max]="today" required>
+        </mat-form-field>
+        <button mat-flat-button type="submit" [disabled]="busy() || !auditSymbol || !auditDate">Compare candles</button>
+      </form>
+    </section>
+    @if (audit(); as result) {
+      <section class="panel">
+        <h2>{{result.symbol}} · {{result.date}}</h2>
+        <p class="muted">{{result.matchedBars}} of {{result.recordedBars}} recorded bars matched · {{result.volumeMismatches}} volume differences · {{result.signalMismatches}} of {{result.comparableSignals}} signals changed on historical bars</p>
+        @if (result.bars.length) {
+          <div class="table-wrap results-scroll" tabindex="0" role="region" aria-label="Volume comparison results">
+            <table class="data-table">
+              <thead><tr><th scope="col">Candle (IST)</th><th scope="col" class="number">Live volume</th><th scope="col" class="number">Kite volume</th><th scope="col">Recorded evaluation</th><th scope="col">Historical evaluation</th></tr></thead>
+              <tbody>@for (row of result.bars; track row.candleStart) {
+                <tr>
+                  <td>{{row.candleStart | date:'HH:mm':'+0530'}}</td>
+                  <td class="number">{{row.recordedVolume | number}}</td>
+                  <td class="number">{{row.historicalVolume === null ? '—' : (row.historicalVolume | number)}}</td>
+                  <td>{{row.recordedSignal.replaceAll('_', ' ')}}</td>
+                  <td>{{row.historicalSignal?.replaceAll('_', ' ') || '—'}}</td>
+                </tr>
+              }</tbody>
+            </table>
+          </div>
+        } @else { <p>No live candles were recorded for this symbol and date.</p> }
+      </section>
+    }
+  }
+  @case ('paper') {
+    <section class="panel">
+      <div class="results-heading">
+        <div>
+          <h2>Live paper comparison</h2>
+          <p class="muted">Simulated fills from live bid and ask quotes. Start Live Monitor to receive quotes. Results cover the active session and reset when the backend restarts.</p>
+        </div>
+        @if (paper()?.status === 'RUNNING') {
+          <button mat-stroked-button [disabled]="busy()" (click)="setPaper(false)">Stop paper</button>
+        } @else {
+          <button mat-flat-button [disabled]="busy()" (click)="setPaper(true)">Start paper</button>
+        }
+      </div>
+      @if (paper(); as result) {
+        @if (result.date) {
+          <p role="status">{{result.status === 'RUNNING' ? 'Running' : 'Stopped'}} · {{result.date}} IST</p>
+          <div class="table-wrap results-scroll" tabindex="0" role="region" aria-label="Live paper results">
+            <table class="data-table">
+              <thead><tr><th scope="col">Strategy</th><th scope="col" class="number">Candidates</th><th scope="col" class="number">Open positions</th><th scope="col" class="number">Closed trades</th><th scope="col" class="number">Net realised P&amp;L</th><th scope="col" class="number">Early stops</th></tr></thead>
+              <tbody>@for (row of result.strategies; track row.strategy) {
+                <tr><th scope="row">{{strategyNames[row.strategy] || row.strategy}}</th><td class="number">{{row.results.candidates}}</td><td class="number">{{row.openPositions}}</td>
+                  <td class="number">{{row.results.trades}}</td><td class="number" [class.error]="row.results.netPnl < 0">{{row.results.netPnl | currency:'INR':'symbol':'1.2-2'}}</td><td class="number">{{row.results.earlyStops}}</td>
+                </tr>
+              }</tbody>
+            </table>
+          </div>
+        }
+      }
+    </section>
+  }
+}

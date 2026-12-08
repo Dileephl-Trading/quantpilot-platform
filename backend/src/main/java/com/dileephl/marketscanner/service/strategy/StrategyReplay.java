@@ -1,0 +1,193 @@
+package com.dileephl.marketscanner.service.strategy;
+
+import com.dileephl.marketscanner.dto.StrategyResearchView.Comparison;
+import com.dileephl.marketscanner.dto.StrategyResearchView.Report;
+import com.dileephl.marketscanner.dto.StrategyResearchView.Request;
+import com.dileephl.marketscanner.service.SignalEngine.Candle;
+
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
+import java.util.Set;
+import java.util.TreeMap;
+
+final class StrategyReplay {
+    private final Request request;
+    private final StrategyResearchParameters settings;
+    private final TimeMatchedVolume volume = new TimeMatchedVolume();
+    private final Map<StrategyVariant, StrategyMetrics> development =
+            new EnumMap<>(StrategyVariant.class);
+    private final Map<StrategyVariant, StrategyMetrics> validation =
+            new EnumMap<>(StrategyVariant.class);
+    private final Set<String> symbolsSeen = new HashSet<>();
+    private int missingMinuteBars;
+
+    StrategyReplay(Request request, StrategyResearchParameters settings) {
+        this.request = request;
+        this.settings = settings;
+        for (StrategyVariant variant : StrategyVariant.values()) {
+            development.put(variant, new StrategyMetrics());
+            validation.put(variant, new StrategyMetrics());
+        }
+    }
+
+    void acceptChunk(Map<String, List<Candle>> candles) {
+        Map<LocalDate, NavigableMap<OffsetDateTime, Map<String, Candle>>> sessions =
+                new TreeMap<>();
+        candles.forEach(
+                (symbol, history) ->
+                        history.forEach(
+                                raw -> {
+                                    OffsetDateTime time =
+                                            raw.timestamp()
+                                                    .atZoneSameInstant(settings.zone())
+                                                    .toOffsetDateTime();
+                                    if (time.toLocalTime().isBefore(settings.open())
+                                            || time.toLocalTime().isAfter(settings.squareOff())
+                                            || time.toLocalDate().isAfter(request.to())
+                                            || time.getSecond() != 0
+                                            || time.getNano() != 0) return;
+                                    validate(raw);
+                                    Candle candle =
+                                            new Candle(
+                                                    time,
+                                                    raw.open(),
+                                                    raw.high(),
+                                                    raw.low(),
+                                                    raw.close(),
+                                                    raw.volume());
+                                    var bars =
+                                            sessions.computeIfAbsent(
+                                                            time.toLocalDate(),
+                                                            ignored -> new TreeMap<>())
+                                                    .computeIfAbsent(
+                                                            time, ignored -> new TreeMap<>());
+                                    if (bars.putIfAbsent(symbol, candle) != null) {
+                                        throw new IllegalStateException(
+                                                "Kite returned duplicate minute for "
+                                                        + symbol
+                                                        + " at "
+                                                        + time);
+                                    }
+                                }));
+        sessions.forEach(this::simulate);
+    }
+
+    private void simulate(
+            LocalDate date, NavigableMap<OffsetDateTime, Map<String, Candle>> minutes) {
+        OffsetDateTime start =
+                date.atTime(settings.open()).atZone(settings.zone()).toOffsetDateTime();
+        OffsetDateTime end =
+                date.atTime(settings.squareOff()).atZone(settings.zone()).toOffsetDateTime();
+        boolean measured = !date.isBefore(request.from());
+        var day = new StrategyDay(settings, volume);
+        var accumulating = new LinkedHashMap<String, Candle>();
+        var counts = new HashMap<String, Integer>();
+        Map<String, Candle> last = new HashMap<>();
+
+        for (OffsetDateTime minute = start; !minute.isAfter(end); minute = minute.plusMinutes(1)) {
+            var batch = minutes.getOrDefault(minute, Map.of());
+            int slot = (int) (Duration.between(start, minute).toMinutes() % 5);
+            if (slot == 0 && !accumulating.isEmpty()) {
+                accumulating.entrySet().removeIf(entry -> counts.get(entry.getKey()) != 5);
+                if (measured) day.onCompletedBars(accumulating, minute);
+                else accumulating.forEach(volume::record);
+                accumulating.clear();
+                counts.clear();
+            }
+            if (measured) {
+                missingMinuteBars += request.symbols().size() - batch.size();
+                symbolsSeen.addAll(batch.keySet());
+                day.onMinute(batch, minute);
+                batch.forEach(
+                        (symbol, candle) -> {
+                            if (candle.volume() > 0) last.put(symbol, candle);
+                        });
+            }
+            OffsetDateTime bucket = minute.minusMinutes(slot);
+            batch.forEach(
+                    (symbol, candle) -> {
+                        counts.merge(symbol, 1, Integer::sum);
+                        accumulating.compute(
+                                symbol, (ignored, previous) -> combine(bucket, previous, candle));
+                    });
+        }
+        if (!measured) return;
+        day.finish(last);
+        var result = date.isBefore(request.validationFrom()) ? development : validation;
+        result.forEach((variant, metrics) -> metrics.add(day.book(variant)));
+    }
+
+    private Candle combine(OffsetDateTime bucket, Candle previous, Candle next) {
+        if (previous == null) {
+            return new Candle(
+                    bucket, next.open(), next.high(), next.low(), next.close(), next.volume());
+        }
+        return new Candle(
+                bucket,
+                previous.open(),
+                previous.high().max(next.high()),
+                previous.low().min(next.low()),
+                next.close(),
+                previous.volume() + next.volume());
+    }
+
+    private void validate(Candle candle) {
+        if (candle.low().signum() <= 0
+                || candle.low().compareTo(candle.open().min(candle.close())) > 0
+                || candle.high().compareTo(candle.open().max(candle.close())) < 0
+                || candle.volume() < 0) {
+            throw new IllegalStateException("Kite returned invalid values for a minute candle");
+        }
+    }
+
+    Report report() {
+        List<Comparison> comparisons =
+                Arrays.stream(StrategyVariant.values())
+                        .map(
+                                variant ->
+                                        new Comparison(
+                                                variant,
+                                                development.get(variant).view(),
+                                                validation.get(variant).view()))
+                        .toList();
+        return new Report(
+                request,
+                comparisons,
+                missingMinuteBars,
+                request.symbols().size() - symbolsSeen.size(),
+                List.of(
+                        "Opening range: "
+                                + settings.scanner().getOpeningRangeCandles()
+                                + " bars. Warmup: "
+                                + settings.scanner().getMinimumCandles()
+                                + " bars. Volume threshold: "
+                                + settings.scanner().getVolumeMultiplier()
+                                + "× the chosen baseline.",
+                        "Fresh entries require a strong candle close and a distance within 2×"
+                                + " recent true range. Retests have a three-bar window and a 0.2×"
+                                + " true-range tolerance.",
+                        "Five-minute decisions use complete groups of minute candles. The next"
+                                + " eligible minute open models a fill. Same-minute stop and target"
+                                + " hits use the stop.",
+                        "One-minute open is a market data observation. Spread and slippage are"
+                                + " approximated by the selected cost per side.",
+                        "Sizes use the current profile's cash, position, daily risk and quantity"
+                            + " limits. Broker accepts, rejections and queue priority are outside"
+                            + " this simulation.",
+                        "Round trips use estimated NSE equity intraday charges at current rates."
+                                + " Historical fee changes and broker rounding can differ.",
+                        "Sector rank uses returns of other selected stocks in the same sector over"
+                                + " the same three-bar window.",
+                        "Drawdown uses end-of-session equity. Each period counts sessions with"
+                                + " data, including sessions with zero trades."));
+    }
+}

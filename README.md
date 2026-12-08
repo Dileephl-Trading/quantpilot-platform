@@ -149,6 +149,14 @@ timestamp,open,high,low,close,volume
 
 `CsvCandleImporter` reads these candles locally. `FiveMinuteCandleAggregator` converts ordered live ticks into *completed* five-minute candles, which prevents a partially formed candle from triggering a signal.
 
+## Strategy research
+
+Open **Scanner History → Strategy research** with Kite connected and NSE instruments synced.
+
+- **Historical replay** compares the current scanner, fresh breakouts, confirmed retests, time-matched volume, sector ranking and failed-breakout reversals. Select up to 16 symbols, a past date range of up to 366 days, and a validation start date. A replay loads one-minute bars in batches and reports separate development and validation results after estimated fees and slippage. The scanner must use five-minute candles.
+- **Volume audit** compares recorded live candles with Kite's historical bars for one symbol and date. Historical evaluations use the current scanner settings. Live candles use increments in Kite's session volume counter. The first candle after connecting is marked incomplete when coverage is partial, and the monitor attempts to restore that candle from historical data for later calculations.
+- **Live paper** starts a separate simulation against the watchlist's live bid and ask quotes. It loads prior Kite volume for the same-time comparison and uses the current profile's sizing limits. Strategy replay and paper positions are held in memory.
+
 ## Zerodha Kite Connect readiness
 
 The project contains a provider-neutral market-data boundary plus a Zerodha Kite implementation. Market data and broker execution are separate capabilities. Before obtaining Kite credentials, the **Market data** dashboard page reports `NOT_CONFIGURED` and makes no outbound request; broker routing remains locked by default.
