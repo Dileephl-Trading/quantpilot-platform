@@ -1,7 +1,6 @@
 package com.dileephl.marketscanner.service.execution;
 
 import com.dileephl.marketscanner.config.KiteConnectProperties;
-import com.dileephl.marketscanner.dto.BrokerPosition;
 import com.dileephl.marketscanner.model.TradingMode;
 import com.dileephl.marketscanner.model.TradingProfile;
 import com.dileephl.marketscanner.service.MarketSessionService;
@@ -15,7 +14,6 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
-import java.util.List;
 
 /** Runs pending-order cancellation and square-off at the session cutoffs. */
 @Service
@@ -56,16 +54,19 @@ public class SessionCloseoutService {
                 || !kite.isOrderRoutingEnabled()
                 || !auth.hasCurrentAccessToken()) return;
         OffsetDateTime now = OffsetDateTime.now(ZoneId.of("Asia/Kolkata"));
+        if (!sessions.isOpen(now)) return;
         LocalDate date = now.toLocalDate();
-        if (sessions.isCancelPendingDue(now) && !date.equals(lastCancelDate)) {
+        if (sessions.isCancelPendingDue(now)
+                && !sessions.isSquareOffDue(now)
+                && !date.equals(lastCancelDate)) {
             try {
-                execution.cancelTrackedOpenOrders();
+                if (!execution.cancelPendingSessionEntries()) return;
                 lastCancelDate = date;
                 audit.record(
                         "SESSION_PENDING_ENTRIES_CANCELLED",
                         "TRADING_SAFETY",
                         "GLOBAL",
-                        "cutoff=14:55");
+                        "No tracked entry orders remain working");
             } catch (RuntimeException error) {
                 audit.record(
                         "SESSION_PENDING_CANCEL_FAILED",
@@ -76,51 +77,30 @@ public class SessionCloseoutService {
         }
         if (sessions.isSquareOffDue(now) && !date.equals(lastSquareOffDate)) {
             try {
-                execution.squareOffPositionsForSafety();
-                // A successful request closes this phase for the day.
-                lastSquareOffDate = date;
+                if (execution.advanceSessionSquareOff()) {
+                    lastSquareOffDate = date;
+                    audit.record(
+                            "SESSION_SQUARE_OFF_CONFIRMED",
+                            "TRADING_SAFETY",
+                            "GLOBAL",
+                            "Kite confirmed no remaining MIS positions or managed closeout orders");
+                }
             } catch (RuntimeException error) {
                 audit.record(
                         "SESSION_SQUARE_OFF_RETRY", "TRADING_SAFETY", "GLOBAL", error.getMessage());
             }
         }
-        if (sessions.isHardFlatDeadline(now) && !date.equals(lastDeadlineDate)) {
-            try {
-                List<BrokerPosition> remaining =
-                        execution.currentPositions().stream()
-                                .filter(BrokerPosition::open)
-                                .filter(
-                                        position ->
-                                                profile.product() == null
-                                                        || profile.product().isBlank()
-                                                        || profile.product()
-                                                                .equalsIgnoreCase(
-                                                                        position.product()))
-                                .toList();
-                if (!remaining.isEmpty()) {
-                    execution.squareOffPositionsForSafety();
-                    audit.record(
-                            "SESSION_HARD_FLAT_RETRY_SUBMITTED",
-                            "TRADING_SAFETY",
-                            "GLOBAL",
-                            "remainingPositions=" + remaining.size());
-                }
-            } catch (RuntimeException error) {
-                audit.record(
-                        "SESSION_HARD_FLAT_RETRY_FAILED",
-                        "TRADING_SAFETY",
-                        "GLOBAL",
-                        error.getMessage());
-            } finally {
-                lastDeadlineDate = date;
-            }
-            safety.enable(
-                    "Hard flat deadline reached; live automation remains blocked until positions are reviewed");
+        if (sessions.isHardFlatDeadline(now)
+                && !date.equals(lastSquareOffDate)
+                && !date.equals(lastDeadlineDate)) {
+            safety.blockNewEntries(
+                    "Hard flat deadline reached with outstanding or unverified exposure");
+            lastDeadlineDate = date;
             audit.record(
                     "SESSION_HARD_FLAT_DEADLINE_REACHED",
                     "TRADING_SAFETY",
                     "GLOBAL",
-                    "deadline=15:03");
+                    "Closeout continues while the market is open");
         }
     }
 }

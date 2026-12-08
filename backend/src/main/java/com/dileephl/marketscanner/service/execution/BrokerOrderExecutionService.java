@@ -25,9 +25,11 @@ import com.dileephl.marketscanner.repository.ExecutionOrderEventRepository;
 import com.dileephl.marketscanner.repository.ExecutionRequestRepository;
 import com.dileephl.marketscanner.repository.ExecutionTradeRepository;
 import com.dileephl.marketscanner.repository.MarketInstrumentRepository;
+import com.dileephl.marketscanner.service.MarketSessionService;
 import com.dileephl.marketscanner.service.TradingProfileService;
 import com.dileephl.marketscanner.service.audit.AuditTrailService;
 import com.dileephl.marketscanner.util.ExecutionPnlCalculator;
+import com.dileephl.marketscanner.util.SessionExitMatcher;
 import com.dileephl.marketscanner.util.TradingHistoryWindow;
 
 import org.slf4j.Logger;
@@ -47,6 +49,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -55,6 +58,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Handles broker order admission, lifecycle and exit protection. */
 @Service
@@ -78,6 +82,7 @@ public class BrokerOrderExecutionService {
     private final AutomatedExecutionProperties automationProperties;
     private final MarketInstrumentRepository instruments;
     private final ExecutionTradeRepository trades;
+    private final MarketSessionService marketSessions;
 
     public BrokerOrderExecutionService(
             TradingProfileService profiles,
@@ -94,7 +99,9 @@ public class BrokerOrderExecutionService {
             MarketInstrumentRepository instruments,
             ExecutionTradeRepository trades,
             BrokerSubmissionStore submissions,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            MarketSessionService marketSessions) {
+        this.marketSessions = marketSessions;
         reconciliationTransaction = new TransactionTemplate(transactionManager);
         reconciliationTransaction.setPropagationBehavior(
                 TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -413,7 +420,8 @@ public class BrokerOrderExecutionService {
         List<BrokerOrderResponse> responses = new ArrayList<>();
         for (ExecutionRequestEntity request :
                 requests.findByStatusIn(List.of("PENDING", "OPEN", "PARTIALLY_FILLED"))) {
-            responses.add(cancelTrackedOrder(request.orderId(), "Scheduled session closeout"));
+            responses.add(
+                    cancelTrackedOrder(request.orderId(), "User requested bulk cancellation"));
         }
         return List.copyOf(responses);
     }
@@ -441,27 +449,145 @@ public class BrokerOrderExecutionService {
         return List.copyOf(responses);
     }
 
-    /** Closes current MIS net positions during the scheduled end-of-day safety window. */
-    @Transactional
-    public synchronized List<BrokerOrderResponse> squareOffPositionsForSafety() {
-        if (profiles.current().mode() != TradingMode.LIVE) return List.of();
-        try {
-            List<BrokerOrderResponse> responses = submitSquareOffs(null);
-            audit.record(
-                    "BROKER_POSITION_SQUARE_OFF_REQUESTED",
-                    "TRADING_SAFETY",
-                    "GLOBAL",
-                    "count=" + responses.size());
-            return responses;
-        } catch (RuntimeException error) {
-            audit.record(
-                    "BROKER_POSITION_SQUARE_OFF_FAILED",
-                    "TRADING_SAFETY",
-                    "GLOBAL",
-                    error.getMessage());
-            throw error;
-        }
+    public synchronized boolean cancelPendingSessionEntries() {
+        requireLiveForProtective();
+        var snapshot = provider.orderBookSnapshot();
+        var working = workingSessionOrders(snapshot);
+        boolean pendingEntries = requestSessionCancellations(working, false, List.of());
+        return !pendingEntries
+                && unverifiedSessionOrders(snapshot).stream()
+                        .noneMatch(order -> !order.protective());
     }
+
+    public synchronized boolean advanceSessionSquareOff() {
+        requireLiveForProtective();
+        var snapshot = provider.orderBookSnapshot();
+        var working = workingSessionOrders(snapshot);
+        if (working.stream()
+                .anyMatch(
+                        item ->
+                                item.response().symbol() == null
+                                        || item.response().symbol().isBlank())) {
+            throw new IllegalStateException(
+                    "A working Kite order has no symbol; square-off is deferred");
+        }
+        List<ExecutionRequestEntity> unresolved = unverifiedSessionOrders(snapshot);
+        boolean pendingCancels = requestSessionCancellations(working, true, unresolved);
+        Set<String> blockedSymbols =
+                working.stream()
+                        .map(item -> item.response().symbol())
+                        .filter(Objects::nonNull)
+                        .map(symbol -> symbol.toUpperCase(Locale.ROOT))
+                        .collect(Collectors.toSet());
+        unresolved.forEach(order -> blockedSymbols.add(order.symbol().toUpperCase(Locale.ROOT)));
+
+        // Use fresh net quantities after reading the order book. A cancellation
+        // requested in this pass still blocks that symbol until Kite confirms it.
+        List<BrokerPosition> positions =
+                provider.positions().stream()
+                        .filter(BrokerPosition::open)
+                        .filter(position -> "MIS".equalsIgnoreCase(position.product()))
+                        .toList();
+        submitSessionSquareOffs(positions, blockedSymbols);
+        return positions.isEmpty()
+                && !pendingCancels
+                && unresolved.isEmpty()
+                && working.stream().noneMatch(item -> "SQUARE_OFF".equals(item.role()));
+    }
+
+    private List<WorkingSessionOrder> workingSessionOrders(
+            KiteOrderExecutionProvider.OrderBookSnapshot snapshot) {
+        return snapshot.orders().values().stream()
+                .filter(
+                        order ->
+                                order.status() != BrokerOrderStatus.COMPLETE
+                                        && order.status() != BrokerOrderStatus.CANCELLED
+                                        && order.status() != BrokerOrderStatus.REJECTED)
+                .map(
+                        order ->
+                                new WorkingSessionOrder(
+                                        order,
+                                        requests.findByOrderId(order.orderId())
+                                                .filter(
+                                                        tracked ->
+                                                                tracked.product() == null
+                                                                        || "MIS"
+                                                                                .equalsIgnoreCase(
+                                                                                        tracked
+                                                                                                .product()))
+                                                .map(ExecutionRequestEntity::exitRole)
+                                                .orElse("EXTERNAL")))
+                .toList();
+    }
+
+    private List<ExecutionRequestEntity> unverifiedSessionOrders(
+            KiteOrderExecutionProvider.OrderBookSnapshot snapshot) {
+        OffsetDateTime start =
+                LocalDate.now(ZoneId.of("Asia/Kolkata"))
+                        .atStartOfDay(ZoneId.of("Asia/Kolkata"))
+                        .toOffsetDateTime();
+        return requests
+                .findByStatusIn(List.of("PENDING", "OPEN", "PARTIALLY_FILLED", UNKNOWN))
+                .stream()
+                .filter(order -> !order.createdAt().isBefore(start))
+                .filter(order -> order.product() == null || "MIS".equalsIgnoreCase(order.product()))
+                .filter(
+                        order ->
+                                order.orderId() == null
+                                        || !snapshot.orders().containsKey(order.orderId()))
+                .toList();
+    }
+
+    private boolean requestSessionCancellations(
+            List<WorkingSessionOrder> working,
+            boolean includeExits,
+            List<ExecutionRequestEntity> unresolved) {
+        Set<String> entryBlockedSymbols =
+                working.stream()
+                        .filter(
+                                item ->
+                                        !"STOP".equals(item.role())
+                                                && !"TARGET".equals(item.role()))
+                        .map(item -> item.response().symbol())
+                        .collect(Collectors.toSet());
+        if (includeExits) {
+            unresolved.stream()
+                    .map(ExecutionRequestEntity::symbol)
+                    .forEach(entryBlockedSymbols::add);
+        }
+        boolean foundWorkingOrder = false;
+        for (WorkingSessionOrder item : working) {
+            boolean entry = "ENTRY".equals(item.role());
+            boolean exit = "STOP".equals(item.role()) || "TARGET".equals(item.role());
+            if (!entry && !(includeExits && exit)) continue;
+            foundWorkingOrder = true;
+
+            BrokerOrderResponse order = item.response();
+            if (order.status() == BrokerOrderStatus.UNKNOWN
+                    || (exit && entryBlockedSymbols.contains(order.symbol()))) continue;
+            try {
+                audit.record(
+                        "ORDER_CANCEL_INTENT",
+                        "BROKER_ORDER",
+                        order.orderId(),
+                        entry
+                                ? "Scheduled entry cutoff"
+                                : "Preparing confirmed session square-off");
+                // Kite acknowledges the request before the exchange confirms cancellation.
+                // The normal reconciler records the final state from the broker order book.
+                provider.cancel(order.orderId());
+            } catch (RuntimeException error) {
+                audit.record(
+                        "SESSION_ORDER_CANCEL_FAILED",
+                        "BROKER_ORDER",
+                        order.orderId(),
+                        error.getMessage());
+            }
+        }
+        return foundWorkingOrder;
+    }
+
+    private record WorkingSessionOrder(BrokerOrderResponse response, String role) {}
 
     public synchronized List<BrokerOrderResponse> reconcileTrackedOrders() {
         requireLiveForProtective();
@@ -506,6 +632,11 @@ public class BrokerOrderExecutionService {
                 LOG.warn("Unable to reconcile Kite status for order {}", orderId, error);
             }
         }
+        try {
+            reconcileSessionExits(candidates, snapshot, observed);
+        } catch (RuntimeException error) {
+            LOG.warn("Unable to reconcile Kite session exit fills", error);
+        }
         for (ExecutionRequestEntity candidate : candidates) {
             if (!observed.containsKey(candidate.orderId())) continue;
             try {
@@ -516,10 +647,20 @@ public class BrokerOrderExecutionService {
                                 refreshProtectionIncident(tracked);
                             }
                             if (tracked.protective()) {
-                                reconcileExitPair(tracked.parentOrderId());
-                                reconcileOutcome(tracked.parentOrderId());
+                                String parentId = tracked.parentOrderId();
+                                if (parentId == null || observed.containsKey(parentId)) return;
+                                var parent = requests.findByOrderId(parentId).orElse(null);
+                                if (!cancelExitsForClosedEntry(parent)) {
+                                    reconcileExitPair(parentId);
+                                    reconcileOutcome(parentId);
+                                }
                             } else {
-                                ensureExitOrders(tracked, observed.get(tracked.orderId()));
+                                if (cancelExitsForClosedEntry(tracked)) return;
+                                if (marketSessions.isSquareOffDue(OffsetDateTime.now())) {
+                                    reconcileExitPair(tracked.orderId());
+                                } else {
+                                    ensureExitOrders(tracked, observed.get(tracked.orderId()));
+                                }
                                 reconcileOutcome(tracked.orderId());
                             }
                         });
@@ -719,11 +860,157 @@ public class BrokerOrderExecutionService {
         return List.copyOf(candidates.values());
     }
 
+    private void reconcileSessionExits(
+            List<ExecutionRequestEntity> candidates,
+            KiteOrderExecutionProvider.OrderBookSnapshot snapshot,
+            Map<String, BrokerOrderResponse> observed) {
+        Set<String> bought = filledSymbols(snapshot, OrderSide.BUY);
+        Set<String> sold = filledSymbols(snapshot, OrderSide.SELL);
+        List<ExecutionRequestEntity> entries =
+                candidates.stream()
+                        .filter(
+                                entry ->
+                                        !entry.protective()
+                                                && "MIS".equalsIgnoreCase(entry.product())
+                                                && entry.exchange() != null
+                                                && !entry.exchange().isBlank())
+                        .filter(
+                                entry ->
+                                        observed.containsKey(entry.orderId())
+                                                && observed.get(entry.orderId()).filledQuantity()
+                                                        > entry.exitFilledQuantity())
+                        .filter(
+                                entry ->
+                                        ("BUY".equals(entry.side()) ? sold : bought)
+                                                .contains(entry.symbol()))
+                        .toList();
+        if (entries.isEmpty()) return;
+
+        var sessionTrades = provider.sessionTrades();
+        var tradeQuantities =
+                sessionTrades.stream()
+                        .map(KiteOrderExecutionProvider.SessionTrade::fill)
+                        .collect(
+                                Collectors.groupingBy(
+                                        BrokerTrade::orderId,
+                                        Collectors.summingLong(BrokerTrade::quantity)));
+        var incompleteSymbols =
+                snapshot.orders().values().stream()
+                        .filter(
+                                order ->
+                                        order.filledQuantity()
+                                                != tradeQuantities.getOrDefault(
+                                                        order.orderId(), 0L))
+                        .map(BrokerOrderResponse::symbol)
+                        .collect(Collectors.toSet());
+        var positions = provider.positions();
+        for (ExecutionRequestEntity entry : entries) {
+            if (incompleteSymbols.contains(entry.symbol())) continue;
+            List<BrokerTrade> fills =
+                    sessionTrades.stream()
+                            .filter(
+                                    trade ->
+                                            entry.exchange().equalsIgnoreCase(trade.exchange())
+                                                    && entry.product()
+                                                            .equalsIgnoreCase(trade.product())
+                                                    && entry.symbol()
+                                                            .equalsIgnoreCase(
+                                                                    trade.fill().symbol()))
+                            .map(KiteOrderExecutionProvider.SessionTrade::fill)
+                            .toList();
+            long net =
+                    positions.stream()
+                            .filter(
+                                    position ->
+                                            entry.exchange().equalsIgnoreCase(position.exchange())
+                                                    && entry.product()
+                                                            .equalsIgnoreCase(position.product())
+                                                    && entry.symbol()
+                                                            .equalsIgnoreCase(position.symbol()))
+                            .mapToLong(BrokerPosition::quantity)
+                            .sum();
+            long tradeNet =
+                    fills.stream()
+                            .mapToLong(
+                                    fill ->
+                                            fill.side() == OrderSide.BUY
+                                                    ? fill.quantity()
+                                                    : -fill.quantity())
+                            .sum();
+            if (tradeNet != net) continue;
+            var matches =
+                    SessionExitMatcher.match(fills).stream()
+                            .filter(match -> entry.orderId().equals(match.entry().orderId()))
+                            .toList();
+            if (!matches.isEmpty()) {
+                reconciliationTransaction.executeWithoutResult(
+                        transaction ->
+                                recordSessionExits(requireTracked(entry.orderId()), matches));
+            }
+        }
+    }
+
+    private Set<String> filledSymbols(
+            KiteOrderExecutionProvider.OrderBookSnapshot snapshot, OrderSide side) {
+        return snapshot.orders().values().stream()
+                .filter(order -> order.side() == side && order.filledQuantity() > 0)
+                .map(BrokerOrderResponse::symbol)
+                .collect(Collectors.toSet());
+    }
+
+    private void recordSessionExits(
+            ExecutionRequestEntity entry, List<SessionExitMatcher.Match> matches) {
+        Set<String> exitOrderIds =
+                matches.stream()
+                        .map(match -> match.exit().orderId())
+                        .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<String> sources = new LinkedHashSet<>();
+        for (String exitId : exitOrderIds) {
+            ExecutionRequestEntity exit = requests.findByOrderId(exitId).orElse(null);
+            if (exit == null) sources.add("EXTERNAL_EXIT_FILLS");
+            else if ("SQUARE_OFF".equals(exit.exitRole())) sources.add("SQUARE_OFF_FILLS");
+            else if (entry.orderId().equals(exit.parentOrderId())) sources.add("TRADE_FILLS");
+            else return;
+        }
+        if (sources.equals(Set.of("TRADE_FILLS")))
+            return; // Regular linked exits have their own reconciler.
+        var result =
+                ExecutionPnlCalculator.calculate(
+                        OrderSide.valueOf(entry.side()),
+                        matches.stream().map(SessionExitMatcher.Match::matchedEntry).toList(),
+                        matches.stream().map(SessionExitMatcher.Match::matchedExit).toList());
+        if (result == null
+                || result.matchedQuantity() <= entry.exitFilledQuantity()
+                || result.matchedQuantity() > entry.filledQuantity()) return;
+
+        upsertTrades(
+                matches.stream()
+                        .flatMap(match -> Stream.of(match.entry(), match.exit()))
+                        .distinct()
+                        .toList());
+        String source = sources.size() == 1 ? sources.iterator().next() : "MIXED_EXIT_FILLS";
+        entry.updateOutcome(result, entry.brokerRealisedPnl(), source, OffsetDateTime.now());
+        requests.save(entry);
+        audit.record(
+                "BROKER_EXTERNAL_EXIT_RECONCILED",
+                "BROKER_ORDER",
+                entry.orderId(),
+                "source="
+                        + source
+                        + ", quantity="
+                        + result.matchedQuantity()
+                        + ", exitOrderIds="
+                        + String.join(",", exitOrderIds));
+    }
+
     /** Reconciles local fill P&L and the broker day-position snapshot separately. */
     private void reconcileOutcome(String parentOrderId) {
         if (parentOrderId == null || parentOrderId.isBlank()) return;
         ExecutionRequestEntity parent = requests.findByOrderId(parentOrderId).orElse(null);
-        if (parent == null || parent.protective()) return;
+        if (parent == null
+                || parent.protective()
+                || List.of("EXTERNAL_EXIT_FILLS", "SQUARE_OFF_FILLS", "MIXED_EXIT_FILLS")
+                        .contains(parent.pnlSource() == null ? "" : parent.pnlSource())) return;
         ExecutionRequestEntity stop =
                 requests.findByParentOrderIdAndExitRole(parentOrderId, "STOP").orElse(null);
         ExecutionRequestEntity target =
@@ -850,6 +1137,8 @@ public class BrokerOrderExecutionService {
                         && response.status() != BrokerOrderStatus.PARTIALLY_FILLED
                         && response.status() != BrokerOrderStatus.CANCELLED
                         && response.status() != BrokerOrderStatus.UNKNOWN)) return;
+        long remainingQuantity = response.filledQuantity() - parent.exitFilledQuantity();
+        if (remainingQuantity <= 0) return;
         if (parent.stopPrice() == null || parent.stopPrice().signum() <= 0) {
             failExitProtection(
                     parent.orderId(), "STOP", "Parent entry has no positive protective stop");
@@ -880,13 +1169,14 @@ public class BrokerOrderExecutionService {
         }
 
         OrderSide exitSide = "BUY".equalsIgnoreCase(parent.side()) ? OrderSide.SELL : OrderSide.BUY;
-        long filledQuantity = response.filledQuantity();
+        long stopQuantity = remainingQuantity + (stop == null ? 0 : stop.filledQuantity());
+        long targetQuantity = remainingQuantity + (target == null ? 0 : target.filledQuantity());
         if (stop == null) {
             BrokerOrderRequest protective =
                     new BrokerOrderRequest(
                             parent.symbol(),
                             exitSide,
-                            filledQuantity,
+                            stopQuantity,
                             "SL-M",
                             null,
                             parent.stopPrice(),
@@ -903,12 +1193,12 @@ public class BrokerOrderExecutionService {
                 failExitProtection(parent.orderId(), "STOP", error.getMessage());
                 return;
             }
-        } else if (openExit(stop) && stop.quantity() != filledQuantity) {
+        } else if (openExit(stop) && stop.quantity() != stopQuantity) {
             BrokerOrderRequest protective =
                     new BrokerOrderRequest(
                             parent.symbol(),
                             exitSide,
-                            filledQuantity,
+                            stopQuantity,
                             "SL-M",
                             null,
                             parent.stopPrice(),
@@ -929,15 +1219,17 @@ public class BrokerOrderExecutionService {
             try {
                 placeTarget(
                         "TARGET-" + parent.orderId(),
-                        targetRequest(parent, response, exitSide),
+                        targetRequest(parent, response, exitSide, targetQuantity),
                         parent.orderId());
             } catch (RuntimeException error) {
                 failExitProtection(parent.orderId(), "TARGET", error.getMessage());
                 return;
             }
-        } else if (openExit(target) && target.quantity() != filledQuantity) {
+        } else if (openExit(target) && target.quantity() != targetQuantity) {
             try {
-                modifyTarget(target.orderId(), targetRequest(parent, response, exitSide));
+                modifyTarget(
+                        target.orderId(),
+                        targetRequest(parent, response, exitSide, targetQuantity));
             } catch (RuntimeException error) {
                 failExitProtection(parent.orderId(), "TARGET", error.getMessage());
                 return;
@@ -947,7 +1239,10 @@ public class BrokerOrderExecutionService {
     }
 
     private BrokerOrderRequest targetRequest(
-            ExecutionRequestEntity parent, BrokerOrderResponse response, OrderSide exitSide) {
+            ExecutionRequestEntity parent,
+            BrokerOrderResponse response,
+            OrderSide exitSide,
+            long quantity) {
         BigDecimal entry =
                 response.averagePrice() != null && response.averagePrice().signum() > 0
                         ? response.averagePrice()
@@ -972,7 +1267,7 @@ public class BrokerOrderExecutionService {
         return new BrokerOrderRequest(
                 parent.symbol(),
                 exitSide,
-                response.filledQuantity(),
+                quantity,
                 "LIMIT",
                 target,
                 null,
@@ -1022,11 +1317,25 @@ public class BrokerOrderExecutionService {
         }
     }
 
+    private boolean cancelExitsForClosedEntry(ExecutionRequestEntity entry) {
+        if (entry == null
+                || entry.filledQuantity() <= 0
+                || entry.exitFilledQuantity() < entry.filledQuantity()
+                || mayStillFill(entry)) return false;
+        for (String role : List.of("STOP", "TARGET")) {
+            cancelExitIfOpen(
+                    requests.findByParentOrderIdAndExitRole(entry.orderId(), role).orElse(null),
+                    "Position exit confirmed by Kite fills");
+        }
+        return true;
+    }
+
     private void cancelExitIfOpen(ExecutionRequestEntity exit, String reason) {
         if (!openExit(exit)) return;
         try {
             audit.record("EXIT_CANCEL_INTENT", "BROKER_ORDER", exit.orderId(), reason);
-            persist(provider.cancel(exit.orderId()), "EXIT_OCO_CANCEL_REQUESTED");
+            provider.cancel(exit.orderId());
+            audit.record("EXIT_OCO_CANCEL_REQUESTED", "BROKER_ORDER", exit.orderId(), reason);
         } catch (RuntimeException error) {
             audit.record(
                     "EXIT_OCO_CANCEL_FAILED", "BROKER_ORDER", exit.orderId(), error.getMessage());
@@ -1042,22 +1351,14 @@ public class BrokerOrderExecutionService {
         return request != null && List.of("REJECTED", "CANCELLED").contains(request.status());
     }
 
-    private List<BrokerOrderResponse> submitSquareOffs(ExecutionRequestEntity failedEntry) {
-        List<BrokerOrderResponse> responses = new ArrayList<>();
-        List<String> deferredSymbols = new ArrayList<>();
-        for (BrokerPosition position : provider.positions()) {
-            if (!position.open() || !"MIS".equalsIgnoreCase(position.product())) continue;
-
+    private void submitSessionSquareOffs(
+            List<BrokerPosition> positions, Set<String> blockedSymbols) {
+        for (BrokerPosition position : positions) {
             String symbol = position.symbol().toUpperCase(Locale.ROOT);
-            if (failedEntry != null
-                    && (!symbol.equalsIgnoreCase(failedEntry.symbol())
-                            || !position.exchange().equalsIgnoreCase(failedEntry.exchange())))
+            if (blockedSymbols.contains(symbol)
+                    || requests.existsBySymbolAndStatusIn(
+                            symbol, List.of("PENDING", "OPEN", "PARTIALLY_FILLED", UNKNOWN)))
                 continue;
-            if (requests.existsBySymbolAndStatusIn(
-                    symbol, List.of("PENDING", "OPEN", "PARTIALLY_FILLED", UNKNOWN))) {
-                deferredSymbols.add(symbol);
-                continue;
-            }
 
             BrokerOrderRequest request =
                     new BrokerOrderRequest(
@@ -1072,22 +1373,18 @@ public class BrokerOrderExecutionService {
                             "DAY",
                             null);
             String key = "SQUARE-OFF-" + UUID.randomUUID();
-            BrokerOrderResponse response =
+            var response =
                     submit(
                             request,
                             pending -> ExecutionRequestEntity.fromSquareOff(key, request, pending));
-            if (response.orderId() == null) {
-                deferredSymbols.add(symbol);
-            } else {
-                responses.add(response);
+            if (response.status() == BrokerOrderStatus.REJECTED) {
+                audit.record(
+                        "SESSION_SQUARE_OFF_REJECTED",
+                        "TRADING_SAFETY",
+                        symbol,
+                        response.message());
             }
         }
-        if (!deferredSymbols.isEmpty()) {
-            throw new IllegalStateException(
-                    "Square-off requires broker review or reconciliation for "
-                            + String.join(", ", deferredSymbols));
-        }
-        return List.copyOf(responses);
     }
 
     private void refreshProtectionIncident(ExecutionRequestEntity entry) {
