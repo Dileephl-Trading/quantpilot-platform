@@ -1,8 +1,8 @@
 package com.dileephl.marketscanner.service.execution;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -19,6 +19,7 @@ import com.dileephl.marketscanner.config.LiveExecutionProperties;
 import com.dileephl.marketscanner.dto.BrokerOrderRequest;
 import com.dileephl.marketscanner.dto.BrokerOrderResponse;
 import com.dileephl.marketscanner.dto.BrokerPosition;
+import com.dileephl.marketscanner.dto.BrokerTrade;
 import com.dileephl.marketscanner.entity.ExecutionRequestEntity;
 import com.dileephl.marketscanner.integration.zerodha.KiteOrderExecutionProvider;
 import com.dileephl.marketscanner.model.BrokerOrderStatus;
@@ -29,15 +30,19 @@ import com.dileephl.marketscanner.repository.ExecutionOrderEventRepository;
 import com.dileephl.marketscanner.repository.ExecutionRequestRepository;
 import com.dileephl.marketscanner.repository.ExecutionTradeRepository;
 import com.dileephl.marketscanner.repository.MarketInstrumentRepository;
+import com.dileephl.marketscanner.service.MarketSessionService;
 import com.dileephl.marketscanner.service.TradingProfileService;
 import com.dileephl.marketscanner.service.audit.AuditTrailService;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -118,9 +123,11 @@ class BrokerSubmissionRecoveryTest {
         when(kite.place(any(BrokerOrderRequest.class), anyString()))
                 .thenThrow(new IllegalStateException("timeout"));
 
+        when(kite.orderBookSnapshot())
+                .thenReturn(new KiteOrderExecutionProvider.OrderBookSnapshot(Map.of(), Map.of()));
         BrokerOrderExecutionService service = service();
-        assertThrows(IllegalStateException.class, service::squareOffPositionsForSafety);
-        assertThrows(IllegalStateException.class, service::squareOffPositionsForSafety);
+        assertFalse(service.advanceSessionSquareOff());
+        assertFalse(service.advanceSessionSquareOff());
 
         var sent = ArgumentCaptor.forClass(BrokerOrderRequest.class);
         verify(kite).place(sent.capture(), anyString());
@@ -276,6 +283,260 @@ class BrokerSubmissionRecoveryTest {
         assertTrue(!entry.hasProtectionIncident());
     }
 
+    @Test
+    void entryCutoffKeepsProtectiveOrdersWorking() {
+        var entry = openOrder("entry", OrderSide.BUY, 2);
+        var stop = openOrder("stop", OrderSide.SELL, 1);
+        var target = openOrder("target", OrderSide.SELL, 1);
+        trackSessionOrders(entry, stop, target);
+
+        assertFalse(service().cancelPendingSessionEntries());
+        verify(kite).cancel("entry");
+        verify(kite, never()).cancel("stop");
+        verify(kite, never()).cancel("target");
+        verify(kite, never()).positions();
+    }
+
+    @Test
+    void squareOffWaitsForExitCancellationAndUsesLatestNetQuantity() {
+        var stop = openOrder("stop", OrderSide.SELL, 2);
+        var target = openOrder("target", OrderSide.SELL, 2);
+        trackSessionOrders(null, stop, target);
+        var first =
+                new KiteOrderExecutionProvider.OrderBookSnapshot(
+                        Map.of("stop", stop, "target", target), Map.of());
+        var cancelPending =
+                new BrokerOrderResponse(
+                        "stop",
+                        "SBIN",
+                        OrderSide.SELL,
+                        2,
+                        1,
+                        null,
+                        BrokerOrderStatus.UNKNOWN,
+                        "",
+                        OffsetDateTime.now());
+        var cancelledTarget =
+                new BrokerOrderResponse(
+                        "target",
+                        "SBIN",
+                        OrderSide.SELL,
+                        2,
+                        0,
+                        null,
+                        BrokerOrderStatus.CANCELLED,
+                        "",
+                        OffsetDateTime.now());
+        var cancelledStop =
+                new BrokerOrderResponse(
+                        "stop",
+                        "SBIN",
+                        OrderSide.SELL,
+                        2,
+                        1,
+                        null,
+                        BrokerOrderStatus.CANCELLED,
+                        "",
+                        OffsetDateTime.now());
+        var second =
+                new KiteOrderExecutionProvider.OrderBookSnapshot(
+                        Map.of("stop", cancelPending, "target", cancelledTarget), Map.of());
+        var third =
+                new KiteOrderExecutionProvider.OrderBookSnapshot(
+                        Map.of("stop", cancelledStop, "target", cancelledTarget), Map.of());
+        when(kite.orderBookSnapshot()).thenReturn(first, second, third);
+        when(kite.positions())
+                .thenReturn(
+                        List.of(new BrokerPosition("SBIN", "NSE", "MIS", 2, null)),
+                        List.of(new BrokerPosition("SBIN", "NSE", "MIS", 1, null)),
+                        List.of(new BrokerPosition("SBIN", "NSE", "MIS", 1, null)));
+        when(kite.place(any(BrokerOrderRequest.class), anyString()))
+                .thenThrow(new IllegalStateException("response lost"));
+
+        var service = service();
+        assertFalse(service.advanceSessionSquareOff());
+        assertFalse(service.advanceSessionSquareOff());
+        verify(kite).cancel("stop");
+        verify(kite).cancel("target");
+        verify(kite, never()).place(any(BrokerOrderRequest.class), anyString());
+
+        assertFalse(service.advanceSessionSquareOff());
+        var order = ArgumentCaptor.forClass(BrokerOrderRequest.class);
+        verify(kite).place(order.capture(), anyString());
+        assertEquals(1, order.getValue().quantity());
+        assertEquals(OrderSide.SELL, order.getValue().side());
+    }
+
+    private BrokerOrderResponse openOrder(String id, OrderSide side, long quantity) {
+        return new BrokerOrderResponse(
+                id,
+                "SBIN",
+                side,
+                quantity,
+                0,
+                null,
+                BrokerOrderStatus.OPEN,
+                "",
+                OffsetDateTime.now());
+    }
+
+    private void trackSessionOrders(
+            BrokerOrderResponse entry, BrokerOrderResponse stop, BrokerOrderResponse target) {
+        var exit =
+                new BrokerOrderRequest(
+                        "SBIN",
+                        OrderSide.SELL,
+                        1,
+                        "LIMIT",
+                        BigDecimal.valueOf(1000),
+                        null,
+                        "MIS",
+                        "NSE",
+                        "DAY",
+                        null);
+        var orders = new HashMap<String, BrokerOrderResponse>();
+        orders.put("stop", stop);
+        orders.put("target", target);
+        when(requests.findByOrderId("stop"))
+                .thenReturn(
+                        Optional.of(
+                                ExecutionRequestEntity.fromProtective(
+                                        "stop-key", exit, stop, "entry")));
+        when(requests.findByOrderId("target"))
+                .thenReturn(
+                        Optional.of(
+                                ExecutionRequestEntity.fromTarget(
+                                        "target-key", exit, target, "entry")));
+        if (entry != null) {
+            orders.put("entry", entry);
+            var buy =
+                    new BrokerOrderRequest(
+                            "SBIN",
+                            OrderSide.BUY,
+                            2,
+                            "LIMIT",
+                            BigDecimal.valueOf(1000),
+                            null,
+                            "MIS",
+                            "NSE",
+                            "DAY",
+                            null);
+            when(requests.findByOrderId("entry"))
+                    .thenReturn(Optional.of(ExecutionRequestEntity.from("entry-key", buy, entry)));
+        }
+        when(kite.orderBookSnapshot())
+                .thenReturn(new KiteOrderExecutionProvider.OrderBookSnapshot(orders, Map.of()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void importsExitFillAndCleansUpTheWorkingStop(boolean scheduledSquareOff) {
+        var now = OffsetDateTime.now();
+        var entryRequest =
+                new BrokerOrderRequest(
+                        "SBIN",
+                        OrderSide.BUY,
+                        1,
+                        "LIMIT",
+                        BigDecimal.valueOf(1000),
+                        null,
+                        "MIS",
+                        "NSE",
+                        "DAY",
+                        BigDecimal.valueOf(990));
+        var entryResponse =
+                new BrokerOrderResponse(
+                        "entry",
+                        "SBIN",
+                        OrderSide.BUY,
+                        1,
+                        1,
+                        BigDecimal.valueOf(1000),
+                        BrokerOrderStatus.COMPLETE,
+                        "",
+                        now);
+        var exitResponse =
+                new BrokerOrderResponse(
+                        "exit",
+                        "SBIN",
+                        OrderSide.SELL,
+                        1,
+                        1,
+                        BigDecimal.valueOf(1004),
+                        BrokerOrderStatus.COMPLETE,
+                        "",
+                        now);
+        var entry = ExecutionRequestEntity.from("entry-key", entryRequest, entryResponse);
+        var stop = openOrder("stop", OrderSide.SELL, 1);
+        trackSessionOrders(null, stop, openOrder("target", OrderSide.SELL, 1));
+        when(requests.findByParentOrderIdAndExitRole("entry", "TARGET"))
+                .thenReturn(Optional.empty());
+
+        when(requests.findByParentOrderIdAndExitRole("entry", "STOP"))
+                .thenAnswer(invocation -> requests.findByOrderId("stop"));
+        when(requests.findByProtectiveFalseAndStatusIn(any())).thenReturn(List.of(entry));
+        when(requests.findByOrderId("entry")).thenReturn(Optional.of(entry));
+        if (scheduledSquareOff) {
+            var request =
+                    new BrokerOrderRequest(
+                            "SBIN",
+                            OrderSide.SELL,
+                            1,
+                            "MARKET",
+                            null,
+                            null,
+                            "MIS",
+                            "NSE",
+                            "DAY",
+                            null);
+            when(requests.findByOrderId("exit"))
+                    .thenReturn(
+                            Optional.of(
+                                    ExecutionRequestEntity.fromSquareOff(
+                                            "square-off-key", request, exitResponse)));
+        }
+        when(kite.orderBookSnapshot())
+                .thenReturn(
+                        new KiteOrderExecutionProvider.OrderBookSnapshot(
+                                Map.of("entry", entryResponse, "exit", exitResponse, "stop", stop),
+                                Map.of()));
+        when(kite.sessionTrades())
+                .thenReturn(
+                        List.of(
+                                new KiteOrderExecutionProvider.SessionTrade(
+                                        "NSE",
+                                        "MIS",
+                                        new BrokerTrade(
+                                                "1",
+                                                "entry",
+                                                "SBIN",
+                                                OrderSide.BUY,
+                                                1,
+                                                BigDecimal.valueOf(1000),
+                                                now.minusMinutes(1))),
+                                new KiteOrderExecutionProvider.SessionTrade(
+                                        "NSE",
+                                        "MIS",
+                                        new BrokerTrade(
+                                                "2",
+                                                "exit",
+                                                "SBIN",
+                                                OrderSide.SELL,
+                                                1,
+                                                BigDecimal.valueOf(1004),
+                                                now))));
+        when(kite.positions()).thenReturn(List.of());
+
+        service().reconcileTrackedOrders();
+
+        assertEquals(1, entry.exitFilledQuantity());
+        assertEquals(0, BigDecimal.valueOf(4).compareTo(entry.realisedPnl()));
+        assertEquals(
+                scheduledSquareOff ? "SQUARE_OFF_FILLS" : "EXTERNAL_EXIT_FILLS", entry.pnlSource());
+        verify(kite).cancel("stop");
+        verify(kite, never()).place(any(BrokerOrderRequest.class), anyString());
+    }
+
     private PlatformTransactionManager transactionManager() {
         var manager = mock(PlatformTransactionManager.class);
         when(manager.getTransaction(any()))
@@ -308,6 +569,7 @@ class BrokerSubmissionRecoveryTest {
                 mock(MarketInstrumentRepository.class),
                 mock(ExecutionTradeRepository.class),
                 submissions,
-                transactionManager());
+                transactionManager(),
+                mock(MarketSessionService.class));
     }
 }

@@ -27,6 +27,8 @@ public record ExecutionOrderHistoryView(
         BigDecimal targetRequestedPrice,
         BigDecimal targetAveragePrice,
         long exitFilledQuantity,
+        String positionStatus,
+        String exitSource,
         BigDecimal exitAveragePrice,
         BigDecimal realisedPnl,
         BigDecimal brokerRealisedPnl,

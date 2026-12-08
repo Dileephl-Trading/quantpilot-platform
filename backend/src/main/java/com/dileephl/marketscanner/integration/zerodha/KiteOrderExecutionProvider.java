@@ -250,6 +250,51 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         return List.copyOf(trades);
     }
 
+    public record SessionTrade(String exchange, String product, BrokerTrade fill) {}
+
+    public List<SessionTrade> sessionTrades() {
+        requireRoutingEnabled();
+        JsonNode data = send("GET", "/trades", "");
+        if (!data.isArray()) throw new IllegalStateException("Kite did not return a trade book");
+        List<SessionTrade> result = new ArrayList<>();
+        for (JsonNode row : data) {
+            String tradeId = row.path("trade_id").asText();
+            String orderId = row.path("order_id").asText();
+            String symbol = row.path("tradingsymbol").asText();
+            String exchange = row.path("exchange").asText();
+            String product = row.path("product").asText();
+            String side = row.path("transaction_type").asText();
+            String timestamp = row.path("fill_timestamp").asText();
+            long quantity = row.path("quantity").asLong(0);
+            BigDecimal price = decimalOrNull(row.path("average_price"));
+            if (tradeId.isBlank()
+                    || orderId.isBlank()
+                    || symbol.isBlank()
+                    || exchange.isBlank()
+                    || product.isBlank()
+                    || timestamp.isBlank()
+                    || !List.of("BUY", "SELL").contains(side)
+                    || quantity <= 0
+                    || price == null
+                    || price.signum() <= 0) {
+                throw new IllegalStateException("Kite trade book contained an invalid fill");
+            }
+            result.add(
+                    new SessionTrade(
+                            exchange,
+                            product,
+                            new BrokerTrade(
+                                    tradeId,
+                                    orderId,
+                                    symbol,
+                                    OrderSide.valueOf(side),
+                                    quantity,
+                                    price,
+                                    parseTimestamp(timestamp, null))));
+        }
+        return List.copyOf(result);
+    }
+
     @Override
     public List<BrokerDayPosition> dayPositions() {
         requireRoutingEnabled();
@@ -459,7 +504,11 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
     }
 
     private OffsetDateTime parseTimestamp(String value) {
-        if (value == null || value.isBlank()) return now();
+        return parseTimestamp(value, now());
+    }
+
+    private OffsetDateTime parseTimestamp(String value, OffsetDateTime fallback) {
+        if (value == null || value.isBlank()) return fallback;
         try {
             return OffsetDateTime.parse(value).withOffsetSameInstant(INDIA);
         } catch (DateTimeParseException ignored) {
@@ -473,7 +522,9 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
             } catch (DateTimeParseException ignored) {
             }
         }
-        return now();
+        if (fallback == null)
+            throw new IllegalStateException("Kite returned an invalid fill timestamp");
+        return fallback;
     }
 
     private OffsetDateTime now() {

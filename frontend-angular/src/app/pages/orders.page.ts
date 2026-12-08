@@ -16,6 +16,8 @@ export class OrdersPage {
       "title": "Order lifecycle",
       "endpoint": "execution/orders/history/page?days=7",
       "columns": [
+        { "key": "positionStatus", "label": "Position" },
+        { "key": "exitSource", "label": "Exit source" },
         {
           "key": "symbol",
           "label": "Symbol"

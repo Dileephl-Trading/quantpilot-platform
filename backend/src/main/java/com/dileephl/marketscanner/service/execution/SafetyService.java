@@ -35,13 +35,8 @@ public class SafetyService {
     }
 
     public SafetyState enable(String reason) {
-        TradingProfile updated = profiles.setKillSwitch(true);
-        audit.record(
-                "KILL_SWITCH_ENABLED",
-                "TRADING_SAFETY",
-                "GLOBAL",
-                reason == null || reason.isBlank() ? "manual emergency stop" : reason.trim());
-        if (updated.mode() == TradingMode.LIVE) {
+        SafetyState state = blockNewEntries(reason);
+        if (profiles.current().mode() == TradingMode.LIVE) {
             try {
                 BrokerOrderExecutionService orderExecution = execution.getIfAvailable();
                 if (orderExecution != null) orderExecution.cancelTrackedOpenOrdersForSafety();
@@ -53,6 +48,16 @@ public class SafetyService {
                         error.getMessage());
             }
         }
+        return state;
+    }
+
+    public SafetyState blockNewEntries(String reason) {
+        TradingProfile updated = profiles.setKillSwitch(true);
+        audit.record(
+                "KILL_SWITCH_ENABLED",
+                "TRADING_SAFETY",
+                "GLOBAL",
+                reason == null || reason.isBlank() ? "manual emergency stop" : reason.trim());
         return new SafetyState(
                 updated.killSwitchEnabled(),
                 "All new trade intents and broker submissions are blocked");

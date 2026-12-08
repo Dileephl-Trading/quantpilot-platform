@@ -390,6 +390,18 @@ public class ExecutionRequestEntity {
                 target == null ? null : target.price(),
                 target == null ? null : target.averagePrice(),
                 exitFilledQuantity,
+                filledQuantity <= 0
+                        ? "Not filled"
+                        : exitFilledQuantity >= filledQuantity
+                                ? "Exited"
+                                : exitFilledQuantity > 0 ? "Partially exited" : "Exit unconfirmed",
+                switch (pnlSource == null ? "" : pnlSource) {
+                    case "EXTERNAL_EXIT_FILLS" -> "External Kite exit";
+                    case "SQUARE_OFF_FILLS" -> "Session square-off";
+                    case "MIXED_EXIT_FILLS" -> "Multiple exit sources";
+                    case "TRADE_FILLS", "BROKER_POSITION" -> "Linked exit";
+                    default -> null;
+                },
                 exitAveragePrice,
                 realisedPnl,
                 brokerRealisedPnl,
