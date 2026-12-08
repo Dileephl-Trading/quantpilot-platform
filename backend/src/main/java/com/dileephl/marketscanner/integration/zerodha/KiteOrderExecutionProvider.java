@@ -13,6 +13,8 @@ import com.dileephl.marketscanner.service.zerodha.KiteAuthService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -36,18 +38,20 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Kite order adapter. It is feature-gated and never called while routing is disabled. */
 @Component
 public class KiteOrderExecutionProvider implements OrderExecutionProvider {
 
+    private static final Logger LOG = LoggerFactory.getLogger(KiteOrderExecutionProvider.class);
     private static final ZoneOffset INDIA = ZoneOffset.ofHoursMinutes(5, 30);
     private final KiteConnectProperties properties;
     private final KiteAuthService authService;
     private final ObjectMapper mapper;
     private final HttpClient client;
+    private static final long READ_SPACING_NANOS = Duration.ofMillis(200).toNanos();
+    private long lastReadNanos = System.nanoTime() - READ_SPACING_NANOS;
     private final AtomicReference<Instant> readRetryAt = new AtomicReference<>(Instant.EPOCH);
 
     @Autowired
@@ -108,19 +112,26 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         return false;
     }
 
-    public Map<String, List<BrokerOrderResponse>> ordersByTag(Set<String> tags) {
+    public record OrderBookSnapshot(
+            Map<String, BrokerOrderResponse> orders,
+            Map<String, List<BrokerOrderResponse>> byTag) {}
+
+    public OrderBookSnapshot orderBookSnapshot() {
         requireRoutingEnabled();
         JsonNode data = send("GET", "/orders", "");
-        Map<String, List<BrokerOrderResponse>> matches = new HashMap<>();
+        if (!data.isArray()) throw new IllegalStateException("Kite did not return an order book");
+        Map<String, BrokerOrderResponse> orders = new HashMap<>();
+        Map<String, List<BrokerOrderResponse>> tagged = new HashMap<>();
         for (JsonNode row : data) {
-            String tag = row.path("tag").asText();
             String orderId = row.path("order_id").asText();
-            if (tags.contains(tag) && !orderId.isBlank()) {
-                matches.computeIfAbsent(tag, ignored -> new ArrayList<>())
-                        .add(fromKite(row, orderId));
-            }
+            if (orderId.isBlank()) continue;
+            BrokerOrderResponse order = fromKite(row, orderId);
+            orders.put(orderId, order);
+            String tag = row.path("tag").asText();
+            if (!tag.isBlank())
+                tagged.computeIfAbsent(tag, ignored -> new ArrayList<>()).add(order);
         }
-        return matches;
+        return new OrderBookSnapshot(orders, tagged);
     }
 
     @Override
@@ -331,12 +342,18 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         }
     }
 
+    private synchronized void paceRead() throws InterruptedException {
+        Instant retryAt = readRetryAt.get();
+        if (Instant.now().isBefore(retryAt)) throw new ReadRateLimitedException(retryAt);
+        long remaining = READ_SPACING_NANOS - (System.nanoTime() - lastReadNanos);
+        if (remaining > 0) Thread.sleep(Duration.ofNanos(remaining));
+        retryAt = readRetryAt.get();
+        if (Instant.now().isBefore(retryAt)) throw new ReadRateLimitedException(retryAt);
+        lastReadNanos = System.nanoTime();
+    }
+
     private JsonNode send(String method, String path, String body) {
         boolean read = "GET".equals(method);
-        Instant retryAt = readRetryAt.get();
-        if (read && Instant.now().isBefore(retryAt)) {
-            throw new ReadRateLimitedException(retryAt);
-        }
         HttpRequest.Builder builder =
                 HttpRequest.newBuilder(URI.create(properties.getApiBaseUrl() + path))
                         .header("X-Kite-Version", "3")
@@ -357,6 +374,7 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         else if (method.equals("DELETE")) builder.DELETE();
         else builder.GET();
         try {
+            if (read) paceRead();
             HttpResponse<String> response =
                     client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
             if (read && response.statusCode() == 429) {
@@ -365,6 +383,7 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
                         readRetryAt.accumulateAndGet(
                                 serverRetryAt,
                                 (current, next) -> current.isAfter(next) ? current : next);
+                LOG.warn("Kite throttled GET {}; broker reads paused until {}", path, blockedUntil);
                 throw new ReadRateLimitedException(blockedUntil);
             }
             JsonNode root = mapper.readTree(response.body());

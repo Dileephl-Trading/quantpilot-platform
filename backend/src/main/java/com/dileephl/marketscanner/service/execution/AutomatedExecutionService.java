@@ -54,7 +54,6 @@ public class AutomatedExecutionService {
     private final AutomationSafetyStateRepository safetyStates;
     private final AuditTrailService audit;
     private final LiveExecutionPreflightService preflight;
-    private final LiveOrderRiskService liveRisk;
     private final LiveExecutionProperties liveExecutionProperties;
     private final SignalVerificationService verifications;
     private final MarketInstrumentRepository instruments;
@@ -72,7 +71,6 @@ public class AutomatedExecutionService {
             AutomationSafetyStateRepository safetyStates,
             AuditTrailService audit,
             LiveExecutionPreflightService preflight,
-            LiveOrderRiskService liveRisk,
             LiveExecutionProperties liveExecutionProperties,
             SignalVerificationService verifications,
             MarketInstrumentRepository instruments) {
@@ -89,7 +87,6 @@ public class AutomatedExecutionService {
         this.safetyStates = safetyStates;
         this.audit = audit;
         this.preflight = preflight;
-        this.liveRisk = liveRisk;
         this.liveExecutionProperties = liveExecutionProperties;
         this.verifications = verifications;
         this.instruments = instruments;
@@ -265,47 +262,7 @@ public class AutomatedExecutionService {
                             profile.exchange(),
                             "DAY",
                             stop);
-            LiveOrderRiskService.RiskCheck liveCheck = liveRisk.verify(request, now);
-            analysis +=
-                    "\n\nSecond live verification: allowed="
-                            + liveCheck.allowed()
-                            + ", proposedRisk="
-                            + liveCheck.proposedRisk()
-                            + ", tradesToday="
-                            + liveCheck.tradesToday()
-                            + ", occupiedSlots="
-                            + liveCheck.occupiedPositionSlots()
-                            + ", reasons="
-                            + String.join(" · ", liveCheck.reasons());
-            if (!liveCheck.allowed()) {
-                throw new IllegalStateException(
-                        "Second live verification failed: "
-                                + String.join("; ", liveCheck.reasons()));
-            }
-
-            safeRecord(
-                    provider,
-                    instrumentToken,
-                    normalizedSymbol,
-                    candle,
-                    signal,
-                    "PASSED",
-                    analysis + "\n\nDecision: ready for broker order.",
-                    null);
-            audit.record(
-                    "AUTOMATED_SIGNAL_VERIFIED",
-                    "AUTOMATION_SIGNAL",
-                    signalKey,
-                    "symbol="
-                            + normalizedSymbol
-                            + ", side="
-                            + side
-                            + ", risk="
-                            + liveCheck.proposedRisk()
-                            + ", tradesToday="
-                            + liveCheck.tradesToday()
-                            + ", occupiedSlots="
-                            + liveCheck.occupiedPositionSlots());
+            analysis += "\n\nFinal live risk verification runs inside order admission.";
             BrokerOrderResponse response = execution.place(signalKey, request);
             if (response.status() == BrokerOrderStatus.REJECTED) {
                 safeRecord(

@@ -41,7 +41,6 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 class BrokerSubmissionRecoveryTest {
 
@@ -97,7 +96,11 @@ class BrokerSubmissionRecoveryTest {
                         "",
                         OffsetDateTime.now());
         when(submissions.pending()).thenReturn(List.of(tracked));
-        when(kite.ordersByTag(Set.of(tag))).thenReturn(Map.of(), Map.of(tag, List.of(found)));
+        when(kite.orderBookSnapshot())
+                .thenReturn(
+                        new KiteOrderExecutionProvider.OrderBookSnapshot(Map.of(), Map.of()),
+                        new KiteOrderExecutionProvider.OrderBookSnapshot(
+                                Map.of("EXIT1", found), Map.of(tag, List.of(found))));
 
         restarted.reconcileTrackedOrders();
         verify(submissions, never()).confirm(anyString(), any());
@@ -180,12 +183,16 @@ class BrokerSubmissionRecoveryTest {
 
         when(requests.findByStatusIn(any())).thenReturn(List.of(first, second));
         when(requests.findByOrderId("second")).thenReturn(Optional.of(second));
-        when(kite.status("first")).thenThrow(new IllegalStateException("Kite timeout"));
-        when(kite.status("second")).thenReturn(fill);
+        when(kite.orderBookSnapshot())
+                .thenReturn(
+                        new KiteOrderExecutionProvider.OrderBookSnapshot(
+                                Map.of("second", fill), Map.of()));
 
         assertEquals(List.of(fill), service().reconcileTrackedOrders());
         assertEquals(2, second.filledQuantity());
         verify(requests).save(second);
+        verify(kite).orderBookSnapshot();
+        verify(kite, never()).status(anyString());
     }
 
     @Test
@@ -245,7 +252,10 @@ class BrokerSubmissionRecoveryTest {
         when(requests.findByParentOrderIdAndExitRole("entry", "STOP"))
                 .thenReturn(Optional.of(stop));
         when(requests.findByOrderId("entry")).thenReturn(Optional.of(entry));
-        when(kite.status("entry")).thenReturn(entryFill);
+        when(kite.orderBookSnapshot())
+                .thenReturn(
+                        new KiteOrderExecutionProvider.OrderBookSnapshot(
+                                Map.of("entry", entryFill), Map.of()));
         when(kite.positions())
                 .thenReturn(List.of(new BrokerPosition("SBIN", "NSE", "MIS", 2, null)));
 

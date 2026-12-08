@@ -50,6 +50,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -293,22 +294,8 @@ public class BrokerOrderExecutionService {
         return confirmed;
     }
 
-    private void recoverSubmissions() {
-        List<ExecutionRequestEntity> pending = submissions.pending();
-        if (pending.isEmpty()) return;
-
-        Set<String> tags =
-                pending.stream().map(ExecutionRequestEntity::brokerTag).collect(Collectors.toSet());
-        Map<String, List<BrokerOrderResponse>> matches;
-        try {
-            matches = provider.ordersByTag(tags);
-        } catch (RuntimeException error) {
-            reportOverdue(tags);
-            LOG.warn(
-                    "Unable to reconcile unconfirmed submissions from Kite: {}",
-                    error.getMessage());
-            return;
-        }
+    private void recoverSubmissions(
+            List<ExecutionRequestEntity> pending, Map<String, List<BrokerOrderResponse>> matches) {
         for (ExecutionRequestEntity request : pending) {
             String tag = request.brokerTag();
             List<BrokerOrderResponse> orders = matches.getOrDefault(tag, List.of());
@@ -478,20 +465,42 @@ public class BrokerOrderExecutionService {
 
     public synchronized List<BrokerOrderResponse> reconcileTrackedOrders() {
         requireLiveForProtective();
+        List<ExecutionRequestEntity> pending = submissions.pending();
+        List<ExecutionRequestEntity> candidates = reconciliationCandidates();
+        if (pending.isEmpty() && candidates.isEmpty()) return List.of();
+
+        KiteOrderExecutionProvider.OrderBookSnapshot snapshot;
         try {
-            recoverSubmissions();
+            snapshot = provider.orderBookSnapshot();
         } catch (RuntimeException error) {
-            LOG.warn("Kite submission recovery failed", error);
+            reportOverdue(
+                    pending.stream()
+                            .map(ExecutionRequestEntity::brokerTag)
+                            .collect(Collectors.toSet()));
+            throw error;
+        }
+        if (!pending.isEmpty()) {
+            recoverSubmissions(pending, snapshot.byTag());
+            candidates = reconciliationCandidates();
         }
 
-        List<ExecutionRequestEntity> candidates = reconciliationCandidates();
         Map<String, BrokerOrderResponse> observed = new LinkedHashMap<>();
         for (ExecutionRequestEntity candidate : candidates) {
             String orderId = candidate.orderId();
             try {
-                BrokerOrderResponse response = provider.status(orderId);
-                reconciliationTransaction.executeWithoutResult(
-                        transaction -> persist(response, "BROKER_ORDER_STATUS_POLLED"));
+                BrokerOrderResponse response = snapshot.orders().get(orderId);
+                if (response == null) continue;
+                BrokerOrderResponse previous = candidate.response();
+                if (previous.status() != response.status()
+                        || previous.quantity() != response.quantity()
+                        || previous.filledQuantity() != response.filledQuantity()
+                        || !sameAmount(previous.averagePrice(), response.averagePrice())
+                        || !Objects.equals(
+                                previous.message(),
+                                response.message() == null ? "" : response.message())) {
+                    reconciliationTransaction.executeWithoutResult(
+                            transaction -> persist(response, "BROKER_ORDER_STATUS_POLLED"));
+                }
                 observed.put(orderId, response);
             } catch (RuntimeException error) {
                 LOG.warn("Unable to reconcile Kite status for order {}", orderId, error);
@@ -723,32 +732,22 @@ public class BrokerOrderExecutionService {
         if (target != null && target.awaitingBrokerOrder()) target = null;
         if (stop == null && target == null) return;
 
-        try {
-            upsertTrades(provider.trades(parent.orderId()));
-            if (stop != null) upsertTrades(provider.trades(stop.orderId()));
-            if (target != null) upsertTrades(provider.trades(target.orderId()));
+        if ((stop == null || stop.filledQuantity() <= 0)
+                && (target == null || target.filledQuantity() <= 0)) return;
 
-            List<BrokerTrade> entryTrades =
-                    trades.findByOrderIdOrderByFillTimestampAsc(parent.orderId()).stream()
-                            .map(ExecutionTradeEntity::view)
-                            .toList();
+        try {
+            List<BrokerTrade> entryTrades = reconciledFills(parent);
             List<BrokerTrade> exitTrades = new ArrayList<>();
-            if (stop != null)
-                exitTrades.addAll(
-                        trades.findByOrderIdOrderByFillTimestampAsc(stop.orderId()).stream()
-                                .map(ExecutionTradeEntity::view)
-                                .toList());
-            if (target != null)
-                exitTrades.addAll(
-                        trades.findByOrderIdOrderByFillTimestampAsc(target.orderId()).stream()
-                                .map(ExecutionTradeEntity::view)
-                                .toList());
+            if (stop != null) exitTrades.addAll(reconciledFills(stop));
+            if (target != null) exitTrades.addAll(reconciledFills(target));
             if (entryTrades.isEmpty() || exitTrades.isEmpty()) return;
 
             ExecutionPnlCalculator.Result result =
                     ExecutionPnlCalculator.calculate(
                             OrderSide.valueOf(parent.side()), entryTrades, exitTrades);
-            if (result == null) return;
+            if (result == null
+                    || (parent.exitFilledQuantity() == result.matchedQuantity()
+                            && sameAmount(parent.realisedPnl(), result.realisedPnl()))) return;
 
             BigDecimal brokerPnl = null;
             String source = "TRADE_FILLS";
@@ -807,6 +806,25 @@ public class BrokerOrderExecutionService {
                     parent.orderId(),
                     error.getMessage());
         }
+    }
+
+    private boolean sameAmount(BigDecimal first, BigDecimal second) {
+        return first == null ? second == null : second != null && first.compareTo(second) == 0;
+    }
+
+    private List<BrokerTrade> reconciledFills(ExecutionRequestEntity order) {
+        if (order.orderId() == null || order.filledQuantity() <= 0) return List.of();
+        List<BrokerTrade> recorded =
+                trades.findByOrderIdOrderByFillTimestampAsc(order.orderId()).stream()
+                        .map(ExecutionTradeEntity::view)
+                        .toList();
+        if (recorded.stream().mapToLong(BrokerTrade::quantity).sum() >= order.filledQuantity()) {
+            return recorded;
+        }
+        upsertTrades(provider.trades(order.orderId()));
+        return trades.findByOrderIdOrderByFillTimestampAsc(order.orderId()).stream()
+                .map(ExecutionTradeEntity::view)
+                .toList();
     }
 
     private void upsertTrades(List<BrokerTrade> brokerTrades) {
