@@ -26,6 +26,13 @@ public interface LiveCandleRepository extends JpaRepository<LiveCandleEntity, UU
     boolean existsByProviderAndInstrumentTokenAndCandleStart(
             String provider, long instrumentToken, OffsetDateTime candleStart);
 
+    List<LiveCandleEntity>
+            findByProviderAndInstrumentTokenAndCandleStartGreaterThanEqualAndCandleStartLessThanOrderByCandleStartAsc(
+                    String provider,
+                    long instrumentToken,
+                    OffsetDateTime start,
+                    OffsetDateTime end);
+
     List<LiveCandleEntity> findTop100ByOrderByCandleStartDesc();
 
     List<LiveCandleEntity> findByGeneratedAtAfterOrderByGeneratedAtDesc(OffsetDateTime cutoff);

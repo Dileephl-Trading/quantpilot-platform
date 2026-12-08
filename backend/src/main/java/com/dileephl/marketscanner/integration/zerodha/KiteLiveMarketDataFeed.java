@@ -191,6 +191,7 @@ public class KiteLiveMarketDataFeed implements LiveMarketDataFeed {
         private final Set<Long> tokens;
         private final Consumer<LiveMarketTick> consumer;
         private final ByteArrayOutputStream fragments = new ByteArrayOutputStream();
+        private final KiteVolumeTracker volumes = new KiteVolumeTracker();
 
         private Listener(long generation, Set<Long> tokens, Consumer<LiveMarketTick> consumer) {
             this.generation = generation;
@@ -226,14 +227,14 @@ public class KiteLiveMarketDataFeed implements LiveMarketDataFeed {
 
         @Override
         public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
-            if (generation != connectionGeneration.get())
+            if (generation != connectionGeneration.get() || socket.get() != webSocket)
                 return CompletableFuture.completedFuture(null);
             lastMessageAt = OffsetDateTime.now(INDIA_OFFSET);
             byte[] bytes = new byte[data.remaining()];
             data.get(bytes);
             fragments.writeBytes(bytes);
             if (last) {
-                parseMessage(fragments.toByteArray(), consumer);
+                parseMessage(fragments.toByteArray(), consumer, volumes, tokens);
                 fragments.reset();
             }
             webSocket.request(1);
@@ -251,7 +252,8 @@ public class KiteLiveMarketDataFeed implements LiveMarketDataFeed {
                     authService.markInvalid();
                     KiteLiveMarketDataFeed.this.stop();
                     lastError =
-                            "Kite session expired or is invalid; connect Kite again for today's session";
+                            "Kite session expired or is invalid; connect Kite again for today's"
+                                    + " session";
                     webSocket.abort();
                 } else {
                     scheduleReconnect(generation, "Kite live feed returned an error");
@@ -276,7 +278,11 @@ public class KiteLiveMarketDataFeed implements LiveMarketDataFeed {
         }
     }
 
-    private void parseMessage(byte[] message, Consumer<LiveMarketTick> consumer) {
+    private void parseMessage(
+            byte[] message,
+            Consumer<LiveMarketTick> consumer,
+            KiteVolumeTracker volumes,
+            Set<Long> tokens) {
         if (message.length <= 1) return;
         ByteBuffer frame = ByteBuffer.wrap(message).order(ByteOrder.BIG_ENDIAN);
         if (frame.remaining() < 2) return;
@@ -290,19 +296,37 @@ public class KiteLiveMarketDataFeed implements LiveMarketDataFeed {
             ByteBuffer packet = frame.slice().order(ByteOrder.BIG_ENDIAN);
             packet.limit(packetLength);
             frame.position(frame.position() + packetLength);
-            if (packetLength < 12) continue;
+            // Parse only full equity quotes. Index and reduced-mode packets use other layouts.
+            if (packetLength != 184) continue;
             long token = Integer.toUnsignedLong(packet.getInt(0));
+            if (!tokens.contains(token)) continue;
             BigDecimal price = BigDecimal.valueOf(packet.getInt(4), 2);
-            long quantity = Integer.toUnsignedLong(packet.getInt(8));
-            if (price.signum() <= 0 || quantity <= 0) continue;
+            if (price.signum() <= 0) continue;
             OffsetDateTime timestamp =
-                    packetLength >= 64 && packet.getInt(60) > 0
+                    packet.getInt(60) > 0
                             ? Instant.ofEpochSecond(Integer.toUnsignedLong(packet.getInt(60)))
                                     .atOffset(INDIA_OFFSET)
                             : OffsetDateTime.now(INDIA_OFFSET);
+            long sessionVolume = Integer.toUnsignedLong(packet.getInt(16));
+            KiteVolumeTracker.Update update = volumes.accept(token, timestamp, sessionVolume);
+            if (update == null) continue;
             lastTickAt = timestamp;
             latestPrices.put(token, price);
-            consumer.accept(new LiveMarketTick(token, timestamp, price, quantity));
+            consumer.accept(
+                    new LiveMarketTick(
+                            token,
+                            timestamp,
+                            price,
+                            update.quantity(),
+                            update.baseline(),
+                            depthPrice(packet, 64),
+                            depthPrice(packet, 124)));
         }
+    }
+
+    private BigDecimal depthPrice(ByteBuffer packet, int offset) {
+        int quantity = packet.getInt(offset);
+        int price = packet.getInt(offset + 4);
+        return quantity > 0 && price > 0 ? BigDecimal.valueOf(price, 2) : null;
     }
 }

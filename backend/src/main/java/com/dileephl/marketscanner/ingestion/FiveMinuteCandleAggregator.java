@@ -39,6 +39,16 @@ public final class FiveMinuteCandleAggregator {
         String fingerprint =
                 tick.symbol() + "|" + tick.timestamp() + "|" + tick.price() + "|" + tick.quantity();
         if (!seenTicks.add(fingerprint)) return Optional.empty();
+        return acceptTrade(tick);
+    }
+
+    /** Counter deltas are already deduplicated by the provider. */
+    public synchronized Optional<Candle> acceptVolumeDelta(MarketTick tick) {
+        validate(tick);
+        return acceptTrade(tick);
+    }
+
+    private Optional<Candle> acceptTrade(MarketTick tick) {
         OffsetDateTime previousTick = lastTickTimestamps.get(tick.symbol());
         if (previousTick != null && tick.timestamp().isBefore(previousTick))
             return Optional.empty();
@@ -63,6 +73,11 @@ public final class FiveMinuteCandleAggregator {
         return Optional.of(completed);
     }
 
+    public synchronized void discard(String symbol) {
+        activeCandles.remove(symbol);
+        lastTickTimestamps.remove(symbol);
+    }
+
     /** Clears only in-memory partial candles when a live subscription is restarted. */
     public synchronized void reset() {
         activeCandles.clear();
@@ -70,7 +85,7 @@ public final class FiveMinuteCandleAggregator {
         seenTicks.clear();
     }
 
-    private OffsetDateTime bucketStart(OffsetDateTime timestamp) {
+    public OffsetDateTime bucketStart(OffsetDateTime timestamp) {
         long minutes = interval.toMinutes();
         long absoluteMinute = timestamp.getHour() * 60L + timestamp.getMinute();
         long bucketMinute = absoluteMinute / minutes * minutes;
