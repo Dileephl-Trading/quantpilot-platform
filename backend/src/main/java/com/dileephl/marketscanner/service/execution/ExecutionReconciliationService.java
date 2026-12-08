@@ -14,14 +14,17 @@ public class ExecutionReconciliationService {
     private final TradingProfileService profiles;
     private final KiteConnectProperties properties;
     private final BrokerOrderExecutionService execution;
+    private final PriorSessionRecoveryService recovery;
 
     public ExecutionReconciliationService(
             TradingProfileService profiles,
             KiteConnectProperties properties,
-            BrokerOrderExecutionService execution) {
+            BrokerOrderExecutionService execution,
+            PriorSessionRecoveryService recovery) {
         this.profiles = profiles;
         this.properties = properties;
         this.execution = execution;
+        this.recovery = recovery;
     }
 
     @Scheduled(fixedDelayString = "${scanner.execution.status-poll-ms:5000}")
@@ -32,6 +35,7 @@ public class ExecutionReconciliationService {
                 || !properties.hasApiSecret()) return;
         try {
             execution.reconcileTrackedOrders();
+            recovery.review();
         } catch (RuntimeException ignored) {
             // A transient broker/network error must not stop the scheduler. The next poll retries
             // it.

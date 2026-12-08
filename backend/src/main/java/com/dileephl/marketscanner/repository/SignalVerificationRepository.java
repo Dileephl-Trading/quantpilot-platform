@@ -15,6 +15,7 @@ public interface SignalVerificationRepository
     Optional<SignalVerificationEntity> findByProviderAndInstrumentTokenAndCandleStart(
             String provider, long instrumentToken, OffsetDateTime candleStart);
 
-    Page<SignalVerificationEntity> findByCreatedAtGreaterThanEqualOrderByCreatedAtDesc(
-            OffsetDateTime cutoff, Pageable pageable);
+    Page<SignalVerificationEntity>
+            findByCandleStartGreaterThanEqualAndCandleStartLessThanOrderByCandleStartDesc(
+                    OffsetDateTime start, OffsetDateTime end, Pageable pageable);
 }

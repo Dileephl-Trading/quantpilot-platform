@@ -2,6 +2,7 @@
   <h1>Candle evaluations</h1>
   <button mat-stroked-button [disabled]="refreshing()" (click)="refresh()">Refresh</button>
 </header>
+<qp-trading-date-picker [date]="tradingDate()" [disabled]="refreshing()" (changed)="changeTradingDate($event)" />
 @if (filter(); as selected) {
   <div class="heading filter">
     <span>{{selected.symbol}} · {{selected.candleStart | date:'dd MMM HH:mm':'+0530'}} IST</span>

@@ -28,6 +28,7 @@ import com.dileephl.marketscanner.service.SignalEngine.Candle;
 import com.dileephl.marketscanner.service.SignalEngine.TradeSignal;
 import com.dileephl.marketscanner.service.execution.AutomatedExecutionService;
 import com.dileephl.marketscanner.service.marketdata.SectorClassifier;
+import com.dileephl.marketscanner.util.TradingHistoryWindow;
 
 import jakarta.annotation.PreDestroy;
 
@@ -127,7 +128,7 @@ public class LiveMarketService {
                                 () ->
                                         new IllegalArgumentException(
                                                 "Select a symbol from the synced NSE instrument"
-                                                    + " list"));
+                                                        + " list"));
         WatchlistEntryEntity entry =
                 watchlistRepository
                         .findByProviderAndInstrumentToken(provider, instrumentToken)
@@ -177,7 +178,7 @@ public class LiveMarketService {
         if (matched == 0) {
             throw new IllegalStateException(
                     "Sync NSE cash symbols before the default Bank Nifty watchlist can be"
-                        + " prepared");
+                            + " prepared");
         }
         return watchlist();
     }
@@ -422,27 +423,32 @@ public class LiveMarketService {
 
     @Transactional(readOnly = true)
     public PagedResponse<LiveCandleView> currentCandlesPage(int page, int pageSize) {
-        return candlesPage(page, pageSize, null, null);
+        return candlesPage(page, pageSize, null, null, null);
     }
 
     public PagedResponse<LiveCandleView> candlesPage(
-            int page, int pageSize, String symbol, OffsetDateTime candleStart) {
+            int page, int pageSize, String symbol, OffsetDateTime candleStart, LocalDate date) {
         int safePage = Math.max(0, page);
         int safePageSize = Math.max(1, Math.min(pageSize, MAX_PAGE_SIZE));
         var request = PageRequest.of(safePage, safePageSize);
+        if (candleStart != null && !TradingHistoryWindow.of(date, 7).contains(candleStart)) {
+            throw new IllegalArgumentException("Candle is outside the selected history window");
+        }
+        var window = TradingHistoryWindow.of(date, 1);
         var candles =
                 symbol != null && candleStart != null
                         ? candleRepository.findBySymbolAndCandleStartOrderByGeneratedAtDesc(
                                 symbol, candleStart, request)
-                        : candleRepository.findByGeneratedAtGreaterThanEqualOrderByGeneratedAtDesc(
-                                sessionStart(), request);
+                        : candleRepository
+                                .findByCandleStartGreaterThanEqualAndCandleStartLessThanOrderByCandleStartDesc(
+                                        window.start(), window.end(), request);
         return PagedResponse.from(candles, LiveCandleView::from);
     }
 
     @Transactional(readOnly = true)
     public PagedResponse<SignalVerificationView> verificationPage(
-            int days, int page, int pageSize) {
-        return verificationService.page(days, page, pageSize);
+            int days, int page, int pageSize, LocalDate date) {
+        return verificationService.page(days, page, pageSize, date);
     }
 
     @Transactional(readOnly = true)
@@ -467,16 +473,17 @@ public class LiveMarketService {
     }
 
     @Transactional(readOnly = true)
-    public MonitorHistoryPage historyPage(int days, int page, int pageSize) {
+    public MonitorHistoryPage historyPage(int days, int page, int pageSize, LocalDate date) {
         int safeDays = Math.max(1, Math.min(days, 7));
         int safePageSize = Math.max(1, Math.min(pageSize, MAX_PAGE_SIZE));
-        OffsetDateTime cutoff = OffsetDateTime.now(INDIA_OFFSET).minusDays(safeDays);
+        var window = TradingHistoryWindow.of(date, safeDays);
         return new MonitorHistoryPage(
                 safeDays,
                 PagedResponse.from(
                         candleRepository
-                                .findByGeneratedAtGreaterThanEqualAndEvaluationTypeInOrderByGeneratedAtDesc(
-                                        cutoff,
+                                .findByCandleStartGreaterThanEqualAndCandleStartLessThanAndEvaluationTypeInOrderByCandleStartDesc(
+                                        window.start(),
+                                        window.end(),
                                         ACTIONABLE_EVALUATIONS,
                                         PageRequest.of(Math.max(0, page), safePageSize)),
                         LiveCandleView::from));

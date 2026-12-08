@@ -28,6 +28,7 @@ import com.dileephl.marketscanner.repository.MarketInstrumentRepository;
 import com.dileephl.marketscanner.service.TradingProfileService;
 import com.dileephl.marketscanner.service.audit.AuditTrailService;
 import com.dileephl.marketscanner.util.ExecutionPnlCalculator;
+import com.dileephl.marketscanner.util.TradingHistoryWindow;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,6 +41,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -138,7 +140,7 @@ public class BrokerOrderExecutionService {
                         })
                 .orElseGet(
                         () -> {
-                            if (requests.existsBySymbolAndOrderIdIsNullAndStatus(symbol, UNKNOWN)) {
+                            if (requests.existsBySymbolAndStatusIn(symbol, List.of(UNKNOWN))) {
                                 throw new IllegalStateException(
                                         "A Kite submission is still unresolved for " + symbol);
                             }
@@ -542,15 +544,14 @@ public class BrokerOrderExecutionService {
 
     @Transactional(readOnly = true)
     public PagedResponse<ExecutionOrderHistoryView> trackedOrderHistoryPage(
-            int days, int page, int pageSize) {
-        int safeDays = Math.max(1, Math.min(days, 7));
-        int safePage = Math.max(0, page);
-        int safePageSize = Math.max(1, Math.min(pageSize, 50));
-        OffsetDateTime cutoff =
-                OffsetDateTime.now(ZoneOffset.ofHoursMinutes(5, 30)).minusDays(safeDays);
+            int days, int page, int pageSize, LocalDate date) {
+        var window = TradingHistoryWindow.of(date, days);
         var source =
-                requests.findByProtectiveFalseAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(
-                        cutoff, PageRequest.of(safePage, safePageSize));
+                requests
+                        .findByProtectiveFalseAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDesc(
+                                window.start(),
+                                window.end(),
+                                PageRequest.of(Math.max(0, page), Math.clamp(pageSize, 1, 50)));
         return PagedResponse.from(
                 source,
                 entry ->

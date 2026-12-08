@@ -5,18 +5,17 @@ import com.dileephl.marketscanner.dto.SignalVerificationView;
 import com.dileephl.marketscanner.entity.SignalVerificationEntity;
 import com.dileephl.marketscanner.repository.SignalVerificationRepository;
 import com.dileephl.marketscanner.service.SignalEngine;
+import com.dileephl.marketscanner.util.TradingHistoryWindow;
 
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.time.LocalDate;
 
 @Service
 public class SignalVerificationService {
     private static final int MAX_PAGE_SIZE = 50;
-    private static final ZoneOffset INDIA_OFFSET = ZoneOffset.ofHoursMinutes(5, 30);
     private final SignalVerificationRepository repository;
 
     public SignalVerificationService(SignalVerificationRepository repository) {
@@ -59,14 +58,16 @@ public class SignalVerificationService {
     }
 
     @Transactional(readOnly = true)
-    public PagedResponse<SignalVerificationView> page(int days, int page, int pageSize) {
-        int safeDays = Math.max(1, Math.min(days, 7));
-        int safePage = Math.max(0, page);
-        int safePageSize = Math.max(1, Math.min(pageSize, MAX_PAGE_SIZE));
-        OffsetDateTime cutoff = OffsetDateTime.now(INDIA_OFFSET).minusDays(safeDays);
+    public PagedResponse<SignalVerificationView> page(
+            int days, int page, int pageSize, LocalDate date) {
+        var window = TradingHistoryWindow.of(date, days);
         return PagedResponse.from(
-                repository.findByCreatedAtGreaterThanEqualOrderByCreatedAtDesc(
-                        cutoff, PageRequest.of(safePage, safePageSize)),
+                repository
+                        .findByCandleStartGreaterThanEqualAndCandleStartLessThanOrderByCandleStartDesc(
+                                window.start(),
+                                window.end(),
+                                PageRequest.of(
+                                        Math.max(0, page), Math.clamp(pageSize, 1, MAX_PAGE_SIZE))),
                 SignalVerificationEntity::view);
     }
 }

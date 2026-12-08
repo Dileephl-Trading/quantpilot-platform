@@ -19,13 +19,15 @@ import java.util.UUID;
 
 public interface ExecutionRequestRepository extends JpaRepository<ExecutionRequestEntity, UUID> {
 
+    Page<ExecutionRequestEntity>
+            findByProtectiveFalseAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDesc(
+                    OffsetDateTime start, OffsetDateTime end, Pageable page);
+
     Optional<ExecutionRequestEntity> findByIdempotencyKey(String idempotencyKey);
 
     List<ExecutionRequestEntity> findByOrderIdIsNullAndStatus(String status);
 
     boolean existsByOrderIdIsNullAndStatus(String status);
-
-    boolean existsBySymbolAndOrderIdIsNullAndStatus(String symbol, String status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select request from ExecutionRequestEntity request where request.brokerTag = :tag")

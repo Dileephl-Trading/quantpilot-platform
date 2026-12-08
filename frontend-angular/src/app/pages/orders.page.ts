@@ -10,6 +10,7 @@ export class OrdersPage {
   readonly definition: Workspace = {
   "title": "Order history",
   "refreshMs": 5000,
+  "tradingDates": true,
   "datasets": [
     {
       "title": "Order lifecycle",
