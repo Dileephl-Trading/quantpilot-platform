@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -108,21 +109,25 @@ public class LiveMarketController {
 
     @GetMapping("/candles/page")
     public ResponseEntity<PagedResponse<LiveCandleView>> candlePage(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                    LocalDate date,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int pageSize,
             @RequestParam(required = false) String symbol,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
                     OffsetDateTime candleStart) {
         return ResponseEntity.ok(
-                liveMarketService.candlesPage(page, pageSize, symbol, candleStart));
+                liveMarketService.candlesPage(page, pageSize, symbol, candleStart, date));
     }
 
     @GetMapping("/verifications/page")
     public ResponseEntity<PagedResponse<SignalVerificationView>> verificationPage(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                    LocalDate date,
             @RequestParam(defaultValue = "7") int days,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int pageSize) {
-        return ResponseEntity.ok(liveMarketService.verificationPage(days, page, pageSize));
+        return ResponseEntity.ok(liveMarketService.verificationPage(days, page, pageSize, date));
     }
 
     @GetMapping("/history")
@@ -135,10 +140,12 @@ public class LiveMarketController {
 
     @GetMapping("/history/page")
     public ResponseEntity<LiveMarketService.MonitorHistoryPage> historyPage(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                    LocalDate date,
             @RequestParam(defaultValue = "7") int days,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int pageSize) {
-        return ResponseEntity.ok(liveMarketService.historyPage(days, page, pageSize));
+        return ResponseEntity.ok(liveMarketService.historyPage(days, page, pageSize, date));
     }
 
     public record AddWatchlistRequest(@Positive long instrumentToken) {}

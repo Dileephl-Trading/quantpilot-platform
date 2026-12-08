@@ -12,6 +12,17 @@ import java.util.List;
 import java.util.UUID;
 
 public interface LiveCandleRepository extends JpaRepository<LiveCandleEntity, UUID> {
+    Page<LiveCandleEntity>
+            findByCandleStartGreaterThanEqualAndCandleStartLessThanOrderByCandleStartDesc(
+                    OffsetDateTime start, OffsetDateTime end, Pageable page);
+
+    Page<LiveCandleEntity>
+            findByCandleStartGreaterThanEqualAndCandleStartLessThanAndEvaluationTypeInOrderByCandleStartDesc(
+                    OffsetDateTime start,
+                    OffsetDateTime end,
+                    Collection<String> evaluationTypes,
+                    Pageable page);
+
     boolean existsByProviderAndInstrumentTokenAndCandleStart(
             String provider, long instrumentToken, OffsetDateTime candleStart);
 

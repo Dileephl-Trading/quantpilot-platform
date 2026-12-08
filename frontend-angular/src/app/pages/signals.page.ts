@@ -9,10 +9,12 @@ import { Workspace } from '../models/workspace';
 export class SignalsPage {
   readonly definition: Workspace = {
   "title": "Trade setup history",
+  "tradingDates": true,
   "datasets": [
     {
-      "title": "Watch setups",
+      "title": "Trade setups",
       "endpoint": "live-market/history/page?days=7",
+      "pageKey": "watchSetups",
       "columns": [
         {
           "key": "symbol",

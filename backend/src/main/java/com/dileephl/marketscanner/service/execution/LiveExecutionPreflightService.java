@@ -3,7 +3,6 @@ package com.dileephl.marketscanner.service.execution;
 import com.dileephl.marketscanner.config.AutomatedExecutionProperties;
 import com.dileephl.marketscanner.config.KiteConnectProperties;
 import com.dileephl.marketscanner.config.LiveExecutionProperties;
-import com.dileephl.marketscanner.entity.AutomationSafetyStateEntity;
 import com.dileephl.marketscanner.model.TradingMode;
 import com.dileephl.marketscanner.model.TradingProfile;
 import com.dileephl.marketscanner.repository.AutomationSafetyStateRepository;
@@ -58,7 +57,7 @@ public class LiveExecutionPreflightService {
         boolean uncertain =
                 safetyStates
                         .findById(1)
-                        .map(AutomationSafetyStateEntity::uncertainBrokerState)
+                        .map(state -> state.uncertainForTradingDate(now))
                         .orElse(false);
 
         List<Check> checks =

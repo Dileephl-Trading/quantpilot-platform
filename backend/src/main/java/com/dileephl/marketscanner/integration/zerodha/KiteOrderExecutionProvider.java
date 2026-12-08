@@ -97,6 +97,17 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
                 now());
     }
 
+    public boolean hasWorkingOrders() {
+        requireRoutingEnabled();
+        JsonNode data = send("GET", "/orders", "");
+        if (!data.isArray()) throw new IllegalStateException("Kite did not return an order book");
+        for (JsonNode order : data) {
+            String status = order.path("status").asText("");
+            if (!List.of("COMPLETE", "CANCELLED", "REJECTED").contains(status)) return true;
+        }
+        return false;
+    }
+
     public Map<String, List<BrokerOrderResponse>> ordersByTag(Set<String> tags) {
         requireRoutingEnabled();
         JsonNode data = send("GET", "/orders", "");

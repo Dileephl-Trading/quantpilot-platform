@@ -1,4 +1,7 @@
 <section class="heading"><h1>{{definition().title}}</h1>@if (definition().datasets.length) { <button mat-stroked-button (click)="reload()" [disabled]="loading()">{{loading() ? 'Refreshing…' : 'Refresh'}}</button> }</section>
+@if (definition().tradingDates) {
+  <qp-trading-date-picker [date]="tradingDate()" [disabled]="loading()" (changed)="changeTradingDate($event)" />
+}
 @if (loading()) { <mat-progress-bar mode="indeterminate" /> }
 @for (dataset of definition().datasets; track dataset.endpoint) {
   <mat-card class="panel">

@@ -7,8 +7,10 @@ import { IconComponent } from '../components/icon.component';
 import { ApiService } from '../core/api.service';
 import { LiveFeed, Order, PaperSummary, TradingProfile } from '../models/overview';
 
+import { istTradingDate, TradingDatePickerComponent } from '../components/trading-date-picker.component';
+
 @Component({
-  imports: [CurrencyPipe, DatePipe, DecimalPipe, RouterLink, MatButtonModule, MatCardModule, IconComponent],
+  imports: [TradingDatePickerComponent, CurrencyPipe, DatePipe, DecimalPipe, RouterLink, MatButtonModule, MatCardModule, IconComponent],
   templateUrl: './overview.page.html',
   styleUrl: './overview.page.scss'
 })
@@ -17,6 +19,15 @@ export class OverviewPage {
   readonly profile = signal<TradingProfile | null>(null);
   readonly summary = signal<PaperSummary | null>(null);
   readonly feed = signal<LiveFeed | null>(null);
+  readonly tradingDate = signal(istTradingDate());
+
+  changeTradingDate(date: string) {
+    this.tradingDate.set(date);
+    this.orders.set([]);
+    this.ordersLoaded.set(false);
+    void this.refresh();
+  }
+
   readonly orders = signal<Order[]>([]);
   readonly ordersLoaded = signal(false);
   readonly errors = signal<string[]>([]);
@@ -49,7 +60,7 @@ export class OverviewPage {
     try {
       await Promise.all([
         load<LiveFeed>('live-market/status', 'market feed', data => this.feed.set(data)),
-        load<{ items: Order[] }>('execution/orders/history/page?days=7&page=0&pageSize=5', 'orders', data => {
+        load<{ items: Order[] }>('execution/orders/history/page?page=0&pageSize=5&date=' + this.tradingDate(), 'orders', data => {
           this.orders.set(data.items);
           this.ordersLoaded.set(true);
         }),

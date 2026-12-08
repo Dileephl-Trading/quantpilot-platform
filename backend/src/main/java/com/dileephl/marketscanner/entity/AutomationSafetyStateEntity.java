@@ -6,6 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 
 @Entity
 @Table(name = "automation_safety_state")
@@ -37,6 +38,15 @@ public class AutomationSafetyStateEntity {
         return uncertainBrokerState;
     }
 
+    public boolean uncertainForTradingDate(OffsetDateTime now) {
+        ZoneId india = ZoneId.of("Asia/Kolkata");
+        return uncertainBrokerState
+                && !updatedAt
+                        .atZoneSameInstant(india)
+                        .toLocalDate()
+                        .isBefore(now.atZoneSameInstant(india).toLocalDate());
+    }
+
     public void markUncertain(String value) {
         uncertainBrokerState = true;
         reason = value == null ? "unknown" : value;
@@ -47,6 +57,10 @@ public class AutomationSafetyStateEntity {
         uncertainBrokerState = false;
         reason = "";
         updatedAt = OffsetDateTime.now();
+    }
+
+    public OffsetDateTime updatedAt() {
+        return updatedAt;
     }
 
     public String reason() {

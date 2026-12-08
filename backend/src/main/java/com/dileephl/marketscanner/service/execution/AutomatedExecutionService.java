@@ -108,7 +108,7 @@ public class AutomatedExecutionService {
                 properties.getMaxSignalAgeSeconds(),
                 properties.getMaxOrderQuantity(),
                 properties.getOrderType(),
-                currentSafetyState().uncertainBrokerState());
+                currentSafetyState().uncertainForTradingDate(OffsetDateTime.now()));
     }
 
     private boolean liveExecutionEnabled() {
@@ -170,7 +170,7 @@ public class AutomatedExecutionService {
                 analysis,
                 null);
         try {
-            if (currentSafetyState().uncertainBrokerState())
+            if (currentSafetyState().uncertainForTradingDate(OffsetDateTime.now()))
                 throw new IllegalStateException(
                         "Previous broker result is uncertain; manual reconciliation is required");
 

@@ -14,12 +14,14 @@ import { ApiService } from '../core/api.service';
 import { VerificationAnalysisComponent } from './verification-analysis.component';
 import { Dataset, Row, Task, Workspace } from '../models/workspace';
 
+import { istTradingDate, TradingDatePickerComponent } from './trading-date-picker.component';
+
 interface TableState { rows: Row[]; count: number; page: number; error?: string; }
 
 @Component({
   selector: 'qp-workspace',
   imports: [CurrencyPipe, DatePipe, JsonPipe, FormsModule, MatButtonModule, MatCardModule,
-    MatFormFieldModule, MatInputModule, MatPaginatorModule, MatProgressBarModule, MatSelectModule, VerificationAnalysisComponent],
+    MatFormFieldModule, MatInputModule, MatPaginatorModule, MatProgressBarModule, MatSelectModule, VerificationAnalysisComponent, TradingDatePickerComponent],
   templateUrl: './workspace.component.html',
   styleUrl: './workspace.component.scss'
 })
@@ -38,6 +40,13 @@ export class WorkspaceComponent implements OnInit {
   readonly success = timedFeedback('', SUCCESS_MS);
   readonly result = signal<unknown>(undefined);
   private destroyed = false;
+  readonly tradingDate = signal(istTradingDate());
+
+  changeTradingDate(date: string) {
+    this.tradingDate.set(date);
+    this.states.set({});
+    void this.reload();
+  }
 
   ngOnInit() {
     this.destroy.onDestroy(() => { this.destroyed = true; });
@@ -73,12 +82,16 @@ export class WorkspaceComponent implements OnInit {
   }
 
   async read(dataset: Dataset, page = 0) {
-    const path = dataset.paginated ? dataset.endpoint + (dataset.endpoint.includes('?') ? '&' : '?') + 'page=' + page + '&pageSize=10' : dataset.endpoint;
+    let path = dataset.paginated ? dataset.endpoint + (dataset.endpoint.includes('?') ? '&' : '?') + 'page=' + page + '&pageSize=10' : dataset.endpoint;
+    const date = this.tradingDate();
+    if (this.definition().tradingDates) path += (path.includes('?') ? '&' : '?') + 'date=' + date;
     try {
-      const data = await this.api.request<Row[] | Row>(path);
+      const payload = await this.api.request<Row[] | Row>(path);
+      if (date !== this.tradingDate() || this.destroyed) return;
+      const data = dataset.pageKey ? (payload as Row)[dataset.pageKey] as Row : payload;
       const items = Array.isArray(data) ? data : dataset.paginated ? (data['items'] as Row[] ?? []) : [data];
       this.states.update(states => ({ ...states, [dataset.endpoint]: { rows: items, count: dataset.paginated ? Number((data as Row)['totalElements'] ?? items.length) : items.length, page } }));
-    } catch (error) { this.states.update(states => ({ ...states, [dataset.endpoint]: { rows: [], count: 0, page, error: this.message(error) } })); }
+    } catch (error) { if (date !== this.tradingDate() || this.destroyed) return; this.states.update(states => ({ ...states, [dataset.endpoint]: { rows: [], count: 0, page, error: this.message(error) } })); }
   }
 
   async run(task: Task) {
