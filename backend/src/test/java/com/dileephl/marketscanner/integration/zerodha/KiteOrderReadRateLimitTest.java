@@ -22,8 +22,64 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 class KiteOrderReadRateLimitTest {
+
+    @Test
+    void includesSettledAndUnsettledHoldingsWhenCheckingForCarriedExposure() throws Exception {
+        var provider =
+                providerReturning(
+                        """
+                        {"status":"success","data":[
+                          {"tradingsymbol":"INFY","quantity":1,"t1_quantity":0},
+                          {"tradingsymbol":"KOTAKBANK","quantity":0,"t1_quantity":1},
+                          {"tradingsymbol":"SBIN","quantity":0,"t1_quantity":0}
+                        ]}
+                        """);
+
+        assertEquals(Set.of("INFY", "KOTAKBANK"), provider.holdingSymbols());
+    }
+
+    @Test
+    void rejectsMalformedBrokerSnapshotsInsteadOfInterpretingThemAsFlat() throws Exception {
+        var positions =
+                providerReturning(
+                        """
+                        {"status":"success","data":{"net":[{"tradingsymbol":"KOTAKBANK"}]}}
+                        """);
+        var holdings =
+                providerReturning(
+                        """
+                        {"status":"success","data":[{"tradingsymbol":"KOTAKBANK","quantity":0}]}
+                        """);
+        var orders =
+                providerReturning(
+                        """
+{"status":"success","data":[{"order_id":null,"tradingsymbol":"KOTAKBANK","status":"OPEN"}]}
+""");
+
+        assertThrows(IllegalStateException.class, positions::positions);
+        assertThrows(IllegalStateException.class, holdings::holdingSymbols);
+        assertThrows(IllegalStateException.class, orders::orderBookSnapshot);
+    }
+
+    @SuppressWarnings("unchecked")
+    private KiteOrderExecutionProvider providerReturning(String body) throws Exception {
+        var client = mock(HttpClient.class);
+        HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn(body);
+        when(client.send(any(), ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
+                .thenReturn(response);
+
+        var properties = new KiteConnectProperties();
+        properties.setOrderRoutingEnabled(true);
+        properties.setApiKey("test-key");
+        var auth = mock(KiteAuthService.class);
+        when(auth.currentAccessToken()).thenReturn("test-token");
+        return new KiteOrderExecutionProvider(properties, auth, new ObjectMapper(), client);
+    }
 
     @Test
     @SuppressWarnings("unchecked")

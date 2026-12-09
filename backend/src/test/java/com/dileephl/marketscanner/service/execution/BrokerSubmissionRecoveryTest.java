@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -42,10 +43,12 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 class BrokerSubmissionRecoveryTest {
 
@@ -535,6 +538,175 @@ class BrokerSubmissionRecoveryTest {
                 scheduledSquareOff ? "SQUARE_OFF_FILLS" : "EXTERNAL_EXIT_FILLS", entry.pnlSource());
         verify(kite).cancel("stop");
         verify(kite, never()).place(any(BrokerOrderRequest.class), anyString());
+    }
+
+    @Test
+    void clearsPastProtectionIncidentWhenKiteConfirmsNoRemainingExposureForTheSymbol() {
+        var entry = protectionIncident(2);
+        var other = openOrder("external", OrderSide.SELL, 1);
+        when(kite.orderBookSnapshot())
+                .thenReturn(
+                        new KiteOrderExecutionProvider.OrderBookSnapshot(
+                                Map.of(other.orderId(), other), Map.of()));
+        when(kite.positions())
+                .thenReturn(List.of(new BrokerPosition("SBIN", "NSE", "MIS", 1, null)));
+        when(kite.holdingSymbols()).thenReturn(Set.of("INFY"));
+        var service = service();
+
+        service.reconcileTrackedOrders();
+        service.reconcileTrackedOrders();
+
+        assertFalse(entry.hasProtectionIncident());
+        assertEquals(0, entry.exitFilledQuantity());
+        assertNull(entry.realisedPnl());
+        verify(kite).positions();
+        verify(kite).holdingSymbols();
+        verify(audit)
+                .record(
+                        eq("EXIT_PROTECTION_RESOLVED"),
+                        eq("BROKER_ORDER"),
+                        eq(entry.orderId()),
+                        contains("prior-session"));
+        verify(kite, never()).place(any(BrokerOrderRequest.class), anyString());
+        verify(kite, never()).cancel(anyString());
+    }
+
+    @Test
+    void keepsIncidentWhenThereIsAWorkingKiteOrderForThatSymbol() {
+        var entry = protectionIncident(2);
+        var working =
+                new BrokerOrderResponse(
+                        "external",
+                        "KOTAKBANK",
+                        OrderSide.SELL,
+                        1,
+                        0,
+                        null,
+                        BrokerOrderStatus.OPEN,
+                        "",
+                        OffsetDateTime.now());
+        when(kite.orderBookSnapshot())
+                .thenReturn(
+                        new KiteOrderExecutionProvider.OrderBookSnapshot(
+                                Map.of(working.orderId(), working), Map.of()));
+
+        service().reconcileTrackedOrders();
+
+        assertTrue(entry.hasProtectionIncident());
+        verify(kite, never()).positions();
+    }
+
+    @Test
+    void keepsIncidentWhenThereIsAnUnconfirmedLocalSubmission() {
+        var entry = protectionIncident(2);
+        var unresolved =
+                ExecutionRequestEntity.fromProtective(
+                        "unresolved-stop",
+                        protectionRequest(),
+                        new BrokerOrderResponse(
+                                null,
+                                entry.symbol(),
+                                OrderSide.SELL,
+                                1,
+                                0,
+                                null,
+                                BrokerOrderStatus.UNKNOWN,
+                                "",
+                                entry.createdAt()),
+                        entry.orderId());
+        when(requests.findByStatusIn(any())).thenReturn(List.of(unresolved));
+
+        service().reconcileTrackedOrders();
+
+        assertTrue(entry.hasProtectionIncident());
+        verify(kite, never()).positions();
+    }
+
+    @Test
+    void keepsIncidentWhenKiteShowsAnOpenPosition() {
+        var entry = protectionIncident(2);
+        when(kite.positions())
+                .thenReturn(List.of(new BrokerPosition(entry.symbol(), "NSE", "MIS", -1, null)));
+
+        service().reconcileTrackedOrders();
+
+        assertTrue(entry.hasProtectionIncident());
+        verify(kite, never()).holdingSymbols();
+    }
+
+    @Test
+    void keepsIncidentWhenTheUnconfirmedExitMayHaveBecomeADeliveryHolding() {
+        var entry = protectionIncident(2);
+        when(kite.holdingSymbols()).thenReturn(Set.of(entry.symbol()));
+
+        service().reconcileTrackedOrders();
+
+        assertTrue(entry.hasProtectionIncident());
+        verify(requests, never()).save(entry);
+    }
+
+    @Test
+    void keepsIncidentWhenKiteExposureReadFailsAndRetriesOnTheNextPoll() {
+        var entry = protectionIncident(2);
+        when(kite.holdingSymbols())
+                .thenThrow(new IllegalStateException("Kite portfolio is unavailable"))
+                .thenReturn(Set.of());
+        var service = service();
+
+        service.reconcileTrackedOrders();
+        assertTrue(entry.hasProtectionIncident());
+        service.reconcileTrackedOrders();
+        assertFalse(entry.hasProtectionIncident());
+    }
+
+    @Test
+    void missingSameDayEntryDoesNotQualifyForPastSessionRecovery() {
+        var entry = protectionIncident(0);
+
+        service().reconcileTrackedOrders();
+
+        assertTrue(entry.hasProtectionIncident());
+        verify(kite, never()).positions();
+    }
+
+    private ExecutionRequestEntity protectionIncident(int daysOld) {
+        var request = protectionRequest();
+        var created = OffsetDateTime.now(ZoneOffset.ofHoursMinutes(5, 30)).minusDays(daysOld);
+        var entry =
+                ExecutionRequestEntity.from(
+                        "kotak-entry",
+                        request,
+                        new BrokerOrderResponse(
+                                "kotak-entry",
+                                request.symbol(),
+                                request.side(),
+                                1,
+                                1,
+                                BigDecimal.valueOf(400),
+                                BrokerOrderStatus.COMPLETE,
+                                "",
+                                created));
+        entry.updateProtectionIncident(
+                "Protective exit was rejected before the position could be verified");
+        when(requests.findByProtectiveFalseAndStatusIn(any())).thenReturn(List.of(entry));
+        when(requests.findByOrderId(entry.orderId())).thenReturn(Optional.of(entry));
+        when(kite.orderBookSnapshot())
+                .thenReturn(new KiteOrderExecutionProvider.OrderBookSnapshot(Map.of(), Map.of()));
+        return entry;
+    }
+
+    private BrokerOrderRequest protectionRequest() {
+        return new BrokerOrderRequest(
+                "KOTAKBANK",
+                OrderSide.BUY,
+                1,
+                "LIMIT",
+                BigDecimal.valueOf(400),
+                null,
+                "MIS",
+                "NSE",
+                "DAY",
+                BigDecimal.valueOf(398));
     }
 
     private PlatformTransactionManager transactionManager() {
