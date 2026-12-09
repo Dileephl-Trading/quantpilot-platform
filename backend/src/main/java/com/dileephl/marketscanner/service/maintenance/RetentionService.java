@@ -77,6 +77,18 @@ public class RetentionService {
     private void archiveExecutionRequests(Timestamp cutoff) {
         jdbc.update(
                 """
+                WITH archived_requests AS (
+                    DELETE FROM execution_request AS request
+                    WHERE request.created_at < ?
+                      AND request.protection_incident IS NULL
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM execution_request AS entry
+                          WHERE entry.order_id = request.parent_order_id
+                            AND entry.protection_incident IS NOT NULL
+                      )
+                    RETURNING request.*
+                )
                 INSERT INTO execution_request_archive
                     (id, idempotency_key, order_id, symbol, side, quantity, status, filled_quantity,
                      average_price, order_type, price, trigger_price, stop_price, request_fingerprint,
@@ -88,12 +100,10 @@ public class RetentionService {
                        product, exchange, validity, protective, exit_role, parent_order_id, message,
                        created_at, updated_at, exit_average_price, exit_filled_quantity, realised_pnl,
                        broker_realised_pnl, pnl_source, exit_completed_at, pnl_updated_at, CURRENT_TIMESTAMP
-                FROM execution_request
-                WHERE created_at < ?
+                FROM archived_requests
                 ON CONFLICT (id) DO NOTHING
                 """,
                 cutoff);
-        jdbc.update("DELETE FROM execution_request WHERE created_at < ?", cutoff);
     }
 
     private void archiveExecutionTrades(Timestamp cutoff) {
