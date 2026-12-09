@@ -36,8 +36,10 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Kite order adapter. It is feature-gated and never called while routing is disabled. */
@@ -123,8 +125,9 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         Map<String, BrokerOrderResponse> orders = new HashMap<>();
         Map<String, List<BrokerOrderResponse>> tagged = new HashMap<>();
         for (JsonNode row : data) {
-            String orderId = row.path("order_id").asText();
-            if (orderId.isBlank()) continue;
+            String orderId = row.path("order_id").asText("");
+            if (orderId.isBlank())
+                throw new IllegalStateException("Kite returned an order without an id");
             BrokerOrderResponse order = fromKite(row, orderId);
             orders.put(orderId, order);
             String tag = row.path("tag").asText();
@@ -206,18 +209,44 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         if (!net.isArray()) throw new IllegalStateException("Kite did not return net positions");
         List<BrokerPosition> positions = new ArrayList<>();
         for (JsonNode row : net) {
-            String symbol = row.path("tradingsymbol").asText("");
-            long quantity = row.path("quantity").asLong(0);
-            if (symbol.isBlank() || quantity == 0) continue;
+            long quantity = portfolioQuantity(row, "quantity");
+            if (quantity == 0) continue;
             positions.add(
                     new BrokerPosition(
-                            symbol,
-                            row.path("exchange").asText("NSE"),
-                            row.path("product").asText("MIS"),
+                            portfolioField(row, "tradingsymbol"),
+                            portfolioField(row, "exchange"),
+                            portfolioField(row, "product"),
                             quantity,
                             decimalOrNull(row.path("average_price"))));
         }
         return List.copyOf(positions);
+    }
+
+    public Set<String> holdingSymbols() {
+        requireRoutingEnabled();
+        JsonNode data = send("GET", "/portfolio/holdings", "");
+        if (!data.isArray()) throw new IllegalStateException("Kite did not return holdings");
+        Set<String> symbols = new HashSet<>();
+        for (JsonNode row : data) {
+            long settled = portfolioQuantity(row, "quantity");
+            long unsettled = portfolioQuantity(row, "t1_quantity");
+            if (settled != 0 || unsettled != 0) symbols.add(portfolioField(row, "tradingsymbol"));
+        }
+        return Set.copyOf(symbols);
+    }
+
+    private long portfolioQuantity(JsonNode row, String field) {
+        JsonNode value = row.path(field);
+        if (!value.isIntegralNumber() || !value.canConvertToLong())
+            throw new IllegalStateException("Kite returned an invalid portfolio " + field);
+        return value.longValue();
+    }
+
+    private String portfolioField(JsonNode row, String field) {
+        String value = row.path(field).asText("");
+        if (value.isBlank())
+            throw new IllegalStateException("Kite returned a portfolio row without " + field);
+        return value;
     }
 
     @Override

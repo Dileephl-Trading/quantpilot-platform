@@ -66,6 +66,9 @@ public class BrokerOrderExecutionService {
 
     private static final Logger LOG = LoggerFactory.getLogger(BrokerOrderExecutionService.class);
     private static final String UNKNOWN = BrokerOrderStatus.UNKNOWN.name();
+    private static final List<String> UNRESOLVED =
+            List.of("PENDING", "OPEN", "PARTIALLY_FILLED", UNKNOWN);
+    private static final ZoneId INDIA = ZoneId.of("Asia/Kolkata");
 
     private final BrokerSubmissionStore submissions;
     private final TransactionTemplate reconciliationTransaction;
@@ -498,11 +501,7 @@ public class BrokerOrderExecutionService {
     private List<WorkingSessionOrder> workingSessionOrders(
             KiteOrderExecutionProvider.OrderBookSnapshot snapshot) {
         return snapshot.orders().values().stream()
-                .filter(
-                        order ->
-                                order.status() != BrokerOrderStatus.COMPLETE
-                                        && order.status() != BrokerOrderStatus.CANCELLED
-                                        && order.status() != BrokerOrderStatus.REJECTED)
+                .filter(this::workingOrder)
                 .map(
                         order ->
                                 new WorkingSessionOrder(
@@ -518,6 +517,12 @@ public class BrokerOrderExecutionService {
                                                 .map(ExecutionRequestEntity::exitRole)
                                                 .orElse("EXTERNAL")))
                 .toList();
+    }
+
+    private boolean workingOrder(BrokerOrderResponse order) {
+        return order.status() != BrokerOrderStatus.COMPLETE
+                && order.status() != BrokerOrderStatus.CANCELLED
+                && order.status() != BrokerOrderStatus.REJECTED;
     }
 
     private List<ExecutionRequestEntity> unverifiedSessionOrders(
@@ -670,6 +675,11 @@ public class BrokerOrderExecutionService {
                         candidate.orderId(),
                         error);
             }
+        }
+        try {
+            recoverPriorSessionProtection(candidates, snapshot);
+        } catch (RuntimeException error) {
+            LOG.warn("Unable to verify prior-session exit protection with Kite", error);
         }
         return List.copyOf(observed.values());
     }
@@ -838,7 +848,7 @@ public class BrokerOrderExecutionService {
 
     private List<ExecutionRequestEntity> reconciliationCandidates() {
         Map<String, ExecutionRequestEntity> candidates = new LinkedHashMap<>();
-        requests.findByStatusIn(List.of("PENDING", "OPEN", "PARTIALLY_FILLED", UNKNOWN)).stream()
+        requests.findByStatusIn(UNRESOLVED).stream()
                 .filter(item -> item.orderId() != null)
                 .forEach(item -> candidates.put(item.orderId(), item));
         // A filled entry may still need exit protection or fill reconciliation after a restart.
@@ -858,6 +868,97 @@ public class BrokerOrderExecutionService {
                 candidates.put(entry.orderId(), entry);
         }
         return List.copyOf(candidates.values());
+    }
+
+    private void recoverPriorSessionProtection(
+            List<ExecutionRequestEntity> candidates,
+            KiteOrderExecutionProvider.OrderBookSnapshot snapshot) {
+        OffsetDateTime dayStart = LocalDate.now(INDIA).atStartOfDay(INDIA).toOffsetDateTime();
+        var incidents =
+                candidates.stream()
+                        .filter(entry -> priorProtectionIncident(entry, dayStart, snapshot))
+                        .toList();
+        if (incidents.isEmpty()) return;
+
+        var working = snapshot.orders().values().stream().filter(this::workingOrder).toList();
+        if (working.stream().anyMatch(order -> order.symbol() == null || order.symbol().isBlank()))
+            return;
+
+        Set<String> blockedSymbols =
+                working.stream()
+                        .map(order -> order.symbol().toUpperCase(Locale.ROOT))
+                        .collect(Collectors.toSet());
+        requests.findByStatusIn(UNRESOLVED).stream()
+                .map(order -> order.symbol().toUpperCase(Locale.ROOT))
+                .forEach(blockedSymbols::add);
+        incidents =
+                incidents.stream()
+                        .filter(
+                                entry ->
+                                        !blockedSymbols.contains(
+                                                entry.symbol().toUpperCase(Locale.ROOT)))
+                        .toList();
+        if (incidents.isEmpty()) return;
+
+        provider.positions().stream()
+                .filter(BrokerPosition::open)
+                .map(position -> position.symbol().toUpperCase(Locale.ROOT))
+                .forEach(blockedSymbols::add);
+        var flat =
+                incidents.stream()
+                        .filter(
+                                entry ->
+                                        !blockedSymbols.contains(
+                                                entry.symbol().toUpperCase(Locale.ROOT)))
+                        .toList();
+        if (flat.isEmpty()) return;
+
+        // An equity position carried overnight can appear in holdings.
+        boolean checkedHoldings = flat.stream().anyMatch(this::exitUnconfirmed);
+        Set<String> holdings =
+                checkedHoldings
+                        ? provider.holdingSymbols().stream()
+                                .map(symbol -> symbol.toUpperCase(Locale.ROOT))
+                                .collect(Collectors.toSet())
+                        : Set.of();
+
+        for (ExecutionRequestEntity incident : flat) {
+            reconciliationTransaction.executeWithoutResult(
+                    transaction -> {
+                        var entry = requests.findByOrderId(incident.orderId()).orElse(null);
+                        if (entry == null || !priorProtectionIncident(entry, dayStart, snapshot))
+                            return;
+                        String symbol = entry.symbol().toUpperCase(Locale.ROOT);
+                        if (blockedSymbols.contains(symbol)
+                                || requests.existsBySymbolAndStatusIn(symbol, UNRESOLVED)
+                                || (exitUnconfirmed(entry)
+                                        && (!checkedHoldings || holdings.contains(symbol)))) return;
+                        clearProtectionIncident(
+                                entry,
+                                symbol
+                                        + ": prior-session incident verified against current Kite"
+                                        + " orders and exposure");
+                    });
+        }
+    }
+
+    private boolean priorProtectionIncident(
+            ExecutionRequestEntity entry,
+            OffsetDateTime dayStart,
+            KiteOrderExecutionProvider.OrderBookSnapshot snapshot) {
+        return entry.hasProtectionIncident()
+                && !entry.protective()
+                && !mayStillFill(entry)
+                && entry.filledQuantity() > 0
+                && !entry.symbol().isBlank()
+                && (entry.exchange() == null || "NSE".equalsIgnoreCase(entry.exchange()))
+                && (entry.product() == null || "MIS".equalsIgnoreCase(entry.product()))
+                && entry.createdAt().isBefore(dayStart)
+                && !snapshot.orders().containsKey(entry.orderId());
+    }
+
+    private boolean exitUnconfirmed(ExecutionRequestEntity entry) {
+        return entry.exitFilledQuantity() < entry.filledQuantity();
     }
 
     private void reconcileSessionExits(
@@ -1471,9 +1572,13 @@ public class BrokerOrderExecutionService {
     }
 
     private void clearProtectionIncident(ExecutionRequestEntity entry) {
+        clearProtectionIncident(entry, entry.symbol());
+    }
+
+    private void clearProtectionIncident(ExecutionRequestEntity entry, String details) {
         if (!entry.updateProtectionIncident(null)) return;
         requests.save(entry);
-        audit.record("EXIT_PROTECTION_RESOLVED", "BROKER_ORDER", entry.orderId(), entry.symbol());
+        audit.record("EXIT_PROTECTION_RESOLVED", "BROKER_ORDER", entry.orderId(), details);
     }
 
     private BrokerOrderResponse persist(BrokerOrderResponse response, String eventType) {
