@@ -29,6 +29,7 @@ import com.dileephl.marketscanner.service.SignalEngine.Candle;
 import com.dileephl.marketscanner.service.SignalEngine.TradeSignal;
 import com.dileephl.marketscanner.service.execution.AutomatedExecutionService;
 import com.dileephl.marketscanner.service.marketdata.SectorClassifier;
+import com.dileephl.marketscanner.service.strategy.OpeningRangeRetest;
 import com.dileephl.marketscanner.service.strategy.StrategyPaperService;
 import com.dileephl.marketscanner.util.TradingHistoryWindow;
 
@@ -78,6 +79,7 @@ public class LiveMarketService {
     private final SignalVerificationService verificationService;
     private final KiteConnectProperties kiteProperties;
     private final StrategyPaperService paper;
+    private final OpeningRangeRetest retests = new OpeningRangeRetest();
     private final Map<Long, String> symbolsByToken = new HashMap<>();
     private final Map<String, List<Candle>> candlesBySymbol = new HashMap<>();
     private final Map<String, OffsetDateTime> partialBuckets = new HashMap<>();
@@ -360,6 +362,7 @@ public class LiveMarketService {
         aggregator = new FiveMinuteCandleAggregator(activeInterval.candleDuration());
         symbolsByToken.clear();
         candlesBySymbol.clear();
+        retests.reset();
         partialBuckets.clear();
         for (WatchlistEntryEntity entry : entries) {
             symbolsByToken.put(entry.getInstrumentToken(), entry.getSymbol());
@@ -393,6 +396,7 @@ public class LiveMarketService {
         liveFeed.stop();
         symbolsByToken.clear();
         candlesBySymbol.clear();
+        retests.reset();
         partialBuckets.clear();
         aggregator.reset();
     }
@@ -548,7 +552,7 @@ public class LiveMarketService {
             aggregator
                     .acceptVolumeDelta(
                             new MarketTick(symbol, tick.timestamp(), tick.price(), tick.quantity()))
-                    .ifPresent(candle -> onCompletedCandle(tick.instrumentToken(), symbol, candle));
+                    .ifPresent(candle -> onCompletedCandle(tick, symbol, candle));
             OffsetDateTime uncovered = partialBuckets.get(symbol);
             if (uncovered != null && aggregator.bucketStart(tick.timestamp()).isAfter(uncovered)) {
                 partialBuckets.remove(symbol);
@@ -565,7 +569,8 @@ public class LiveMarketService {
         }
     }
 
-    private void onCompletedCandle(long instrumentToken, String symbol, Candle candle) {
+    private void onCompletedCandle(LiveMarketTick completionTick, String symbol, Candle candle) {
+        long instrumentToken = completionTick.instrumentToken();
         List<Candle> history =
                 candlesBySymbol.computeIfAbsent(symbol, ignored -> new ArrayList<>());
         if (candle.timestamp().equals(partialBuckets.get(symbol))) {
@@ -594,20 +599,38 @@ public class LiveMarketService {
         if (history.stream().anyMatch(existing -> existing.timestamp().isEqual(candle.timestamp())))
             return;
         history.add(candle);
-        if (history.size() > 90) history.removeFirst();
         if (paper.enabled()) paper.addBar(symbol, candle);
         if (candleRepository.existsByProviderAndInstrumentTokenAndCandleStart(
                 liveFeed.providerName(), instrumentToken, candle.timestamp())) return;
-        TradeSignal signal =
+        TradeSignal scan =
                 scannerProperties.isEnabled()
                                 && history.size() >= scannerProperties.getMinimumCandles()
                         ? signalEngine.evaluate(symbol, List.copyOf(history))
                         : null;
+        var retest =
+                scan == null
+                        ? null
+                        : retests.evaluate(
+                                history,
+                                scan,
+                                sessionStart(),
+                                scannerProperties.getOpeningRangeCandles(),
+                                activeInterval.candleDuration());
+        boolean confirmed = retest != null && retest.stage() == OpeningRangeRetest.Stage.CONFIRMED;
+        boolean entryAllowed = confirmed && retest.holdsAt(completionTick.price());
+        TradeSignal signal = confirmed ? retest.confirmedSignal(scan) : scan;
+        String entryBlock =
+                entryAllowed || retest == null
+                        ? ""
+                        : confirmed
+                                ? "Live price had reached the stop level when the retest candle"
+                                      + " completed"
+                                : describeRetest(retest.stage());
         String evaluationType =
                 !scannerProperties.isEnabled()
                         ? "NO_TRADE"
                         : signal == null ? "WARMING_UP" : signal.type().name();
-        String reasons =
+        String scanReasons =
                 !scannerProperties.isEnabled()
                         ? "Scanner strategy is disabled"
                         : signal == null
@@ -615,6 +638,12 @@ public class LiveMarketService {
                                         + scannerProperties.getMinimumCandles()
                                         + " completed candles"
                                 : String.join(" · ", signal.reasons());
+        String reasons =
+                entryBlock.isEmpty()
+                                || (signal.type() == SignalEngine.SignalType.NO_TRADE
+                                        && retest.stage() == OpeningRangeRetest.Stage.NONE)
+                        ? scanReasons
+                        : scanReasons + " · " + entryBlock;
         candleRepository.save(
                 new LiveCandleEntity(
                         liveFeed.providerName(),
@@ -649,18 +678,50 @@ public class LiveMarketService {
                             signal.averageVolume(),
                             signal.volumeThreshold(),
                             reasons));
-            // Submit broker work on a separate thread to keep tick processing responsive.
-            CandleInterval interval = activeInterval;
-            executionExecutor.submit(
-                    () ->
-                            automatedExecution.onCompletedSignal(
+            if (entryAllowed) {
+                CandleInterval interval = activeInterval;
+                long generation = subscription;
+                executionExecutor.submit(
+                        () -> {
+                            if (!isCurrentSubscription(generation)) return;
+                            automatedExecution.onConfirmedRetest(
                                     liveFeed.providerName(),
                                     instrumentToken,
                                     symbol,
                                     candle,
                                     signal,
-                                    interval));
+                                    interval);
+                        });
+            } else {
+                String decision =
+                        retest.stage() == OpeningRangeRetest.Stage.WAITING
+                                ? "WAITING_FOR_RETEST"
+                                : "BLOCKED";
+                executionExecutor.submit(
+                        () ->
+                                verificationService.record(
+                                        liveFeed.providerName(),
+                                        instrumentToken,
+                                        symbol,
+                                        candle,
+                                        signal,
+                                        decision,
+                                        entryBlock,
+                                        null));
+            }
         }
+    }
+
+    private String describeRetest(OpeningRangeRetest.Stage stage) {
+        return switch (stage) {
+            case WAITING -> "Waiting for a completed retest of the opening-range level";
+            case INVALIDATED -> "Retest setup invalidated at the opening-range level";
+            case EXPIRED -> "The three-candle retest window expired";
+            case INCOMPLETE_DATA ->
+                    "Retest requires complete opening-range and consecutive candles";
+            case NONE -> "A fresh breakout and confirmed retest are required for live entry";
+            case CONFIRMED -> "Retest confirmed";
+        };
     }
 
     private void repairCandle(long token, String symbol, OffsetDateTime start, long generation) {
@@ -702,7 +763,6 @@ public class LiveMarketService {
             return;
         history.add(candle);
         history.sort(Comparator.comparing(Candle::timestamp));
-        if (history.size() > 90) history.removeFirst();
         if (paper.enabled()) paper.repairHistory(symbol, candle);
     }
 }

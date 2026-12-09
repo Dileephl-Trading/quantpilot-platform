@@ -51,7 +51,7 @@ class StrategyResearchTest {
         inside.evaluate("SBIN", insideHistory);
         insideHistory.add(bar(6, "100.8", "101", "99.5", "99.9", 100));
         inside.evaluate("SBIN", insideHistory);
-        insideHistory.add(bar(7, "99.9", "100.8", "99.9", "100.55", 100));
+        insideHistory.add(bar(7, "99.9", "100.8", "99.9", "100.75", 100));
         assertThat(variants(inside.evaluate("SBIN", insideHistory)))
                 .doesNotContain(StrategyVariant.CONFIRMED_RETEST);
 
@@ -63,8 +63,24 @@ class StrategyResearchTest {
             expiredHistory.add(bar(slot, "101.1", "101.2", "101", "101.1", 100));
             expired.evaluate("SBIN", expiredHistory);
         }
-        expiredHistory.add(bar(9, "101", "101.2", "100.1", "100.55", 100));
+        expiredHistory.add(bar(9, "100.4", "100.8", "100.1", "100.75", 100));
         assertThat(variants(expired.evaluate("SBIN", expiredHistory)))
+                .doesNotContain(StrategyVariant.CONFIRMED_RETEST);
+    }
+
+    @Test
+    void retestNeedsADirectionalCloseAndAnUnbrokenSequence() {
+        var history = opening();
+        var rules = new StrategySignals(settings(), new TimeMatchedVolume());
+        history.add(bar(5, "100.1", "101.2", "99.8", "101.1", 300));
+        rules.evaluate("SBIN", history);
+
+        history.add(bar(6, "101.1", "101.2", "100.1", "100.25", 100));
+        assertThat(variants(rules.evaluate("SBIN", history)))
+                .doesNotContain(StrategyVariant.CONFIRMED_RETEST);
+
+        history.add(bar(8, "100.5", "101.0", "100.1", "100.95", 100));
+        assertThat(variants(rules.evaluate("SBIN", history)))
                 .doesNotContain(StrategyVariant.CONFIRMED_RETEST);
     }
 

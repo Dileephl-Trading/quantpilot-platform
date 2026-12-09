@@ -238,6 +238,8 @@ The execution boundary supports regular Kite orders, status reconciliation, part
 4. A valid daily Kite session.
 5. A positive expected entry price and stop price so the risk engine can validate quantity before the broker call.
 
+Automated entries require a confirmed opening-range retest. A fresh, volume-qualified break starts a three-candle window for price to revisit the level and close firmly on the breakout side, aligned with VWAP. The same retest rule powers strategy replay and live paper comparison.
+
 The execution request is stored before later reconciliation. Status polling updates the same row and appends an `execution_order_event` record for each observed state. A local deployment cannot receive Kite postbacks without a public HTTPS callback, so this release uses scheduled polling for tracked `PENDING`, `OPEN`, and `PARTIALLY_FILLED` orders.
 
 Execution endpoints:

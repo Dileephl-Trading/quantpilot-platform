@@ -136,7 +136,7 @@ public class AutomatedExecutionService {
         return status();
     }
 
-    public void onCompletedSignal(
+    public void onConfirmedRetest(
             String provider,
             long instrumentToken,
             String symbol,
