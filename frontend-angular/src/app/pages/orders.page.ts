@@ -25,8 +25,10 @@ export class OrdersPage {
         { "key": "entryStatus", "label": "Entry status" },
         { "key": "entryFilledQuantity", "label": "Filled qty" },
         { "key": "entryAveragePrice", "label": "Entry avg", "format": "money" },
+        { "key": "stopTriggerPrice", "label": "Stop trigger", "format": "money" },
         { "key": "exitFilledQuantity", "label": "Exit qty" },
         { "key": "exitAveragePrice", "label": "Exit avg", "format": "money" },
+        { "key": "exitCompletedAt", "label": "Exit (IST)", "format": "time" },
         { "key": "exitSource", "label": "Exit source" },
         { "key": "realisedPnl", "label": "Realised P&L", "format": "money" }
       ],

@@ -35,19 +35,19 @@ public final class OpeningRangeRetest {
             List<Candle> history,
             OffsetDateTime sessionOpen,
             Duration interval,
-            ScannerProperties properties,
+            ScannerProperties.Settings settings,
             SignalEngine scanner) {
         setups.remove(symbol);
-        if (!properties.isEnabled()) return;
-        int first = Math.max(properties.getMinimumCandles(), history.size() - RETEST_BARS);
+        if (!settings.enabled()) return;
+        int first = Math.max(settings.minimumCandles(), history.size() - RETEST_BARS);
         for (int end = first; end <= history.size(); end++) {
             List<Candle> completed = history.subList(0, end);
             if (completed.stream().noneMatch(candle -> candle.volume() > 0)) continue;
             evaluate(
                     completed,
-                    scanner.evaluate(symbol, completed),
+                    scanner.evaluate(symbol, completed, settings),
                     sessionOpen,
-                    properties.getOpeningRangeCandles(),
+                    settings.openingRangeCandles(),
                     interval);
         }
     }

@@ -2,6 +2,7 @@ package com.dileephl.marketscanner.controller;
 
 import com.dileephl.marketscanner.config.ScannerProperties;
 import com.dileephl.marketscanner.model.CandleInterval;
+import com.dileephl.marketscanner.service.ScannerSettingsService;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,21 +20,24 @@ import java.util.Set;
 public class ScannerController {
 
     private final ScannerProperties properties;
+    private final ScannerSettingsService scannerSettings;
 
-    public ScannerController(ScannerProperties properties) {
+    public ScannerController(ScannerProperties properties, ScannerSettingsService scannerSettings) {
         this.properties = properties;
+        this.scannerSettings = scannerSettings;
     }
 
     @GetMapping("/config")
     public ResponseEntity<ScannerConfigView> config() {
+        var settings = properties.settings();
         return ResponseEntity.ok(
                 new ScannerConfigView(
-                        properties.isEnabled(),
-                        properties.getCandleInterval(),
-                        properties.getOpeningRangeCandles(),
-                        properties.getVolumeLookback(),
-                        properties.getVolumeMultiplier(),
-                        properties.getMinimumCandles(),
+                        settings.enabled(),
+                        settings.candleInterval(),
+                        settings.openingRangeCandles(),
+                        settings.volumeLookback(),
+                        settings.volumeMultiplier(),
+                        settings.minimumCandles(),
                         properties.getGroups()));
     }
 
@@ -41,13 +45,16 @@ public class ScannerController {
     public ResponseEntity<ScannerConfigView> update(@RequestBody UpdateScannerConfig request) {
         if (request == null)
             throw new IllegalArgumentException("Scanner configuration is required");
-        properties.setEnabled(request.enabled());
-        properties.setCandleInterval(request.candleInterval());
-        properties.setOpeningRangeCandles(request.openingRangeCandles());
-        properties.setVolumeLookback(request.volumeLookback());
-        properties.setVolumeMultiplier(request.volumeMultiplier());
-        properties.setMinimumCandles(request.minimumCandles());
-        properties.validate();
+        scannerSettings.save(
+                new ScannerProperties.Settings(
+                        request.enabled(),
+                        request.candleInterval() == null
+                                ? CandleInterval.FIVE_MINUTE
+                                : request.candleInterval(),
+                        request.openingRangeCandles(),
+                        request.volumeLookback(),
+                        request.volumeMultiplier(),
+                        request.minimumCandles()));
         return config();
     }
 

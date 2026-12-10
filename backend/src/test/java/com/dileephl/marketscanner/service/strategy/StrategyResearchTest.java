@@ -35,7 +35,7 @@ class StrategyResearchTest {
         var interval = Duration.ofMinutes(5);
         history.add(bar(5, "100.1", "101.2", "99.8", "101.1", 300));
         var restored = new OpeningRangeRetest();
-        restored.restore("SBIN", history, OPEN, interval, settings, scanner);
+        restored.restore("SBIN", history, OPEN, interval, settings.settings(), scanner);
 
         history.add(bar(6, "101", "101.2", "100.10", "100.90", 100));
         var confirmed =
@@ -44,7 +44,7 @@ class StrategyResearchTest {
         assertThat(confirmed.setup().breakoutCandle()).isEqualTo(OPEN.plusMinutes(25));
 
         var restarted = new OpeningRangeRetest();
-        restarted.restore("SBIN", history, OPEN, interval, settings, scanner);
+        restarted.restore("SBIN", history, OPEN, interval, settings.settings(), scanner);
         history.add(bar(7, "101", "101.2", "100.10", "100.90", 650));
         var alreadyConfirmed =
                 restarted.evaluate(history, scanner.evaluate("SBIN", history), OPEN, 2, interval);

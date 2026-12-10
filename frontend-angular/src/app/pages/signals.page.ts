@@ -10,6 +10,7 @@ export class SignalsPage {
   readonly definition: Workspace = {
   "title": "Trade setup history",
   "pdfTitle": "Scanner history",
+  "pdfSetupSummary": true,
   "tradingDates": true,
   "datasets": [
     {
