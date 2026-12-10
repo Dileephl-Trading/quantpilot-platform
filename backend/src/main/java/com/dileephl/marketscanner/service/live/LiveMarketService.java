@@ -19,6 +19,7 @@ import com.dileephl.marketscanner.integration.marketdata.LiveMarketDataFeed;
 import com.dileephl.marketscanner.integration.marketdata.MarketDataProvider;
 import com.dileephl.marketscanner.model.CandleInterval;
 import com.dileephl.marketscanner.model.LiveMarketTick;
+import com.dileephl.marketscanner.model.OrderSide;
 import com.dileephl.marketscanner.repository.LiveCandleRepository;
 import com.dileephl.marketscanner.repository.LiveSignalRepository;
 import com.dileephl.marketscanner.repository.MarketInstrumentRepository;
@@ -632,8 +633,12 @@ public class LiveMarketService {
                         ? ""
                         : confirmed
                                 ? "Live price had reached the stop level when the retest candle"
-                                        + " completed"
-                                : describeRetest(retest.stage());
+                                        + " completed (live price %s, stop %s)."
+                                                .formatted(
+                                                        completionTick.price().toPlainString(),
+                                                        retest.setup().level().toPlainString())
+                                : describeRetest(
+                                        retest, history.get(history.size() - 2), candle, scan);
         String evaluationType =
                 !scannerProperties.isEnabled()
                         ? "NO_TRADE"
@@ -737,22 +742,46 @@ public class LiveMarketService {
         };
     }
 
-    private String describeRetest(OpeningRangeRetest.Stage stage) {
-        return switch (stage) {
+    private String describeRetest(
+            OpeningRangeRetest.Evaluation retest,
+            Candle previous,
+            Candle candle,
+            TradeSignal scan) {
+        return switch (retest.stage()) {
             case NO_FRESH_BREAKOUT ->
-                    "The previous candle closed outside the opening range. A fresh breakout needs"
-                            + " a prior close inside the range.";
+                    "The previous candle closed outside the opening range (%s vs %s–%s)."
+                                    .formatted(
+                                            previous.close().toPlainString(),
+                                            scan.openingRangeLow().toPlainString(),
+                                            scan.openingRangeHigh().toPlainString())
+                            + " A fresh breakout needs a prior close inside the range.";
             case WAITING ->
-                    "Waiting for a candle to retest the breakout level and close on its breakout"
-                        + " side.";
-            case INVALIDATED -> "The opening-range level no longer holds. The setup was cleared.";
+                    "Waiting for a later candle to retest breakout level "
+                            + retest.setup().level().toPlainString()
+                            + " and close on the breakout side.";
+            case INVALIDATED -> invalidatedRetestReason(retest.setup(), candle, scan);
             case EXPIRED -> "The three-candle window ended without a confirmed retest.";
             case ALREADY_CONFIRMED -> "This breakout already had one confirmed retest.";
             case INCOMPLETE_DATA ->
                     "Retest evaluation needs the full opening range and consecutive completed"
-                        + " candles.";
+                            + " candles.";
             case CONFIRMED -> "Retest confirmed.";
         };
+    }
+
+    private String invalidatedRetestReason(
+            OpeningRangeRetest.Setup setup, Candle candle, TradeSignal scan) {
+        boolean isLong = setup.side() == OrderSide.BUY;
+        var currentLevel = isLong ? scan.openingRangeHigh() : scan.openingRangeLow();
+        if (currentLevel.compareTo(setup.level()) != 0) {
+            return "The opening-range level changed from %s to %s."
+                    .formatted(setup.level().toPlainString(), currentLevel.toPlainString());
+        }
+        return "The opening-range level no longer holds. Close %s had to stay %s %s."
+                .formatted(
+                        candle.close().toPlainString(),
+                        isLong ? "above" : "below",
+                        setup.level().toPlainString());
     }
 
     private String retestAnalysis(
@@ -761,23 +790,40 @@ public class LiveMarketService {
             OpeningRangeRetest.Evaluation retest,
             String decision,
             String reason) {
+        Candle candle = history.getLast();
         String levels =
-                "Previous close "
-                        + history.get(history.size() - 2).close().toPlainString()
-                        + " · Current close "
-                        + signal.referencePrice().toPlainString()
-                        + "\nOpening range "
-                        + signal.openingRangeLow().toPlainString()
-                        + " – "
-                        + signal.openingRangeHigh().toPlainString()
-                        + " · VWAP "
-                        + signal.vwap().toPlainString();
+                """
+                Signal %s · Previous close %s · Current close %s
+                Candle low %s · High %s
+                Opening range %s – %s · VWAP %s
+                Candle volume %s · Baseline %s · Required volume %s\
+                """
+                        .formatted(
+                                signal.type(),
+                                history.get(history.size() - 2).close().toPlainString(),
+                                candle.close().toPlainString(),
+                                candle.low().toPlainString(),
+                                candle.high().toPlainString(),
+                                signal.openingRangeLow().toPlainString(),
+                                signal.openingRangeHigh().toPlainString(),
+                                signal.vwap().toPlainString(),
+                                candle.volume(),
+                                signal.averageVolume().toPlainString(),
+                                signal.volumeThreshold().toPlainString());
         if (retest.setup() != null) {
             levels +=
                     "\nBreakout level "
                             + retest.setup().level().toPlainString()
                             + " · Breakout candle "
                             + retest.setup().breakoutCandle().withOffsetSameInstant(INDIA_OFFSET);
+            if ((retest.stage() == OpeningRangeRetest.Stage.WAITING
+                            || retest.stage() == OpeningRangeRetest.Stage.EXPIRED)
+                    && candle.timestamp().isAfter(retest.setup().breakoutCandle())) {
+                var failures = retest.failedPriceChecks(candle, signal.vwap());
+                if (!failures.isEmpty()) {
+                    levels += "\n\nRetest checks on this candle\n" + String.join("\n", failures);
+                }
+            }
         }
         return levels + "\n\nDecision: " + decision + "\nReason: " + reason;
     }

@@ -223,6 +223,13 @@ public class AutomatedExecutionService {
                             stop,
                             instrument.getTickSize(),
                             side == OrderSide.BUY ? RoundingMode.DOWN : RoundingMode.UP);
+            analysis +=
+                    "\n\nOrder prices after exchange rounding\n"
+                            + "Entry %s · Stop %s · Tick size %s"
+                                    .formatted(
+                                            entry.toPlainString(),
+                                            stop.toPlainString(),
+                                            decimal(instrument.getTickSize()));
             if ((side == OrderSide.BUY && stop.compareTo(entry) >= 0)
                     || (side == OrderSide.SELL && stop.compareTo(entry) <= 0)) {
                 throw new IllegalStateException(
@@ -281,7 +288,9 @@ public class AutomatedExecutionService {
                         candle,
                         signal,
                         "ORDER_REJECTED",
-                        analysis + "\n\nReason: " + safe(response.message()),
+                        analysis
+                                + "\n\nDecision: ORDER_REJECTED\nReason: "
+                                + safe(response.message()),
                         null);
                 return;
             }

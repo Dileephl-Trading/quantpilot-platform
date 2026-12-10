@@ -20,7 +20,7 @@
                   @switch (column.format) {
                     @case ('money') { {{(numeric(row[column.key]) | currency:'INR') ?? '—'}} }
                     @case ('time') { {{(date(row[column.key]) | date:'dd MMM HH:mm:ss':'+0530') ?? '—'}} }
-                    @case ('verification') { <qp-verification-analysis [analysis]="scalar(row[column.key])" /> }
+                    @case ('verification') { <qp-verification-analysis [analysis]="scalar(row[column.key])" [record]="row" /> }
                     @case ('decision') {
                       <span class="badge" [class.blocked]="row[column.key] === 'BLOCKED'"
                         [class.positive]="row[column.key] === 'PASSED' || row[column.key] === 'ORDER_SUBMITTED'">

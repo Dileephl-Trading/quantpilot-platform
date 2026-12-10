@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -123,13 +124,8 @@ public final class OpeningRangeRetest {
                     range);
         }
 
-        BigDecimal pullback = longSetup ? candle.low() : candle.high();
         boolean confirmed =
-                !setup.confirmed()
-                        && within(pullback, setup.level(), range.multiply(RETEST_TOLERANCE))
-                        && outside(candle.close(), signal.vwap(), setup.side())
-                        && goodClose(candle, setup.side())
-                        && within(candle.close(), setup.level(), range.multiply(MAX_EXTENSION));
+                !setup.confirmed() && priceChecks(setup, candle, signal.vwap(), range).passed();
         Setup next = setup.advance(candle, extreme, confirmed || setup.confirmed());
         if (!next.confirmed() && candle.timestamp().isEqual(lastRetestCandle)) {
             setups.remove(symbol);
@@ -210,6 +206,29 @@ public final class OpeningRangeRetest {
         return price.subtract(level).abs().compareTo(maxDistance) <= 0;
     }
 
+    private static RetestPriceChecks priceChecks(
+            Setup setup, Candle candle, BigDecimal vwap, BigDecimal recentRange) {
+        boolean isLong = setup.side() == OrderSide.BUY;
+        BigDecimal pullback = isLong ? candle.low() : candle.high();
+        BigDecimal tolerance = recentRange.multiply(RETEST_TOLERANCE);
+        BigDecimal extension = recentRange.multiply(MAX_EXTENSION);
+        return new RetestPriceChecks(
+                within(pullback, setup.level(), tolerance),
+                outside(candle.close(), vwap, setup.side()),
+                goodClose(candle, setup.side()),
+                within(candle.close(), setup.level(), extension));
+    }
+
+    private record RetestPriceChecks(
+            boolean revisitedLevel,
+            boolean alignedWithVwap,
+            boolean strongClose,
+            boolean withinExtension) {
+        boolean passed() {
+            return revisitedLevel && alignedWithVwap && strongClose && withinExtension;
+        }
+    }
+
     public enum Stage {
         NO_FRESH_BREAKOUT,
         WAITING,
@@ -228,6 +247,67 @@ public final class OpeningRangeRetest {
 
         public boolean holdsAt(BigDecimal price) {
             return stage == Stage.CONFIRMED && outside(price, setup.level(), setup.side());
+        }
+
+        public List<String> failedPriceChecks(Candle candle, BigDecimal vwap) {
+            RetestPriceChecks checks = priceChecks(setup, candle, vwap, recentRange);
+            boolean isLong = setup.side() == OrderSide.BUY;
+            List<String> failures = new ArrayList<>();
+            if (!checks.revisitedLevel()) {
+                BigDecimal pullback = isLong ? candle.low() : candle.high();
+                failures.add(
+                        "Candle %s %s missed breakout level %s by %s. Maximum distance %s."
+                                .formatted(
+                                        isLong ? "low" : "high",
+                                        pullback.toPlainString(),
+                                        setup.level().toPlainString(),
+                                        pullback.subtract(setup.level())
+                                                .abs()
+                                                .stripTrailingZeros()
+                                                .toPlainString(),
+                                        recentRange
+                                                .multiply(RETEST_TOLERANCE)
+                                                .stripTrailingZeros()
+                                                .toPlainString()));
+            }
+            if (!checks.alignedWithVwap()) {
+                failures.add(
+                        "Close %s must be %s VWAP %s."
+                                .formatted(
+                                        candle.close().toPlainString(),
+                                        isLong ? "above" : "below",
+                                        vwap.toPlainString()));
+            }
+            if (!checks.strongClose()) {
+                BigDecimal width = candle.high().subtract(candle.low());
+                BigDecimal offset = width.multiply(CLOSE_STRENGTH);
+                BigDecimal threshold =
+                        isLong ? candle.low().add(offset) : candle.high().subtract(offset);
+                failures.add(
+                        width.signum() <= 0
+                                ? "Retest candle high and low were equal at "
+                                        + candle.high().toPlainString()
+                                        + "."
+                                : "Close %s needed to be at or %s %s for a strong retest close."
+                                        .formatted(
+                                                candle.close().toPlainString(),
+                                                isLong ? "above" : "below",
+                                                threshold.stripTrailingZeros().toPlainString()));
+            }
+            if (!checks.withinExtension()) {
+                failures.add(
+                        "Close %s was too far from breakout level %s. Distance %s, maximum %s."
+                                .formatted(
+                                        candle.close().toPlainString(),
+                                        setup.level().toPlainString(),
+                                        candle.close()
+                                                .subtract(setup.level())
+                                                .abs()
+                                                .stripTrailingZeros()
+                                                .toPlainString(),
+                                        maximumExtension().stripTrailingZeros().toPlainString()));
+            }
+            return failures;
         }
 
         public TradeSignal confirmedSignal(TradeSignal signal) {

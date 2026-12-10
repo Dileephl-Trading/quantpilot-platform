@@ -14,7 +14,7 @@ import { Component, computed, input } from '@angular/core';
         <summary>Verification details</summary>
         @for (section of sections(); track $index) { <p class="section">{{section}}</p> }
       </details>
-    } @else { <span>—</span> }
+    } @else if (!reason()) { <span>—</span> }
   `,
   styles: `
     :host { display:block; line-height:1.5; }
@@ -28,9 +28,29 @@ import { Component, computed, input } from '@angular/core';
 })
 export class VerificationAnalysisComponent {
   readonly analysis = input.required<string>();
-  readonly sections = computed(() => {
+  readonly record = input.required<Readonly<Record<string, unknown>>>();
+  private readonly rawSections = computed(() => {
     const analysis = this.analysis().trim();
     return !analysis || analysis === '—' ? [] : analysis.split(/\r?\n\s*\r?\n/);
+  });
+  private readonly legacyRetestMessage = 'A fresh breakout and confirmed retest are required for live entry';
+  private readonly isLegacyRetest = computed(() => this.analysis().trim() === this.legacyRetestMessage);
+  readonly sections = computed(() => {
+    if (!this.isLegacyRetest()) return this.rawSections();
+    const fields = [
+      ['signalType', 'Signal'],
+      ['referencePrice', 'Reference price'],
+      ['openingRangeLow', 'Opening-range low'],
+      ['openingRangeHigh', 'Opening-range high'],
+      ['vwap', 'VWAP'],
+      ['averageVolume', 'Volume baseline'],
+      ['volumeThreshold', 'Required volume'],
+    ];
+    const values = fields.flatMap(([key, label]) => {
+      const value = this.record()[key];
+      return typeof value === 'number' || typeof value === 'string' ? [`${label} ${value}`] : [];
+    });
+    return values.length ? [`Recorded signal values\n${values.join(' · ')}`] : [];
   });
   private readonly decisionReason = computed(() => {
     const decision = this.sections().at(-1);
@@ -38,6 +58,9 @@ export class VerificationAnalysisComponent {
   });
   private readonly preflightPrefix = 'Live execution preflight failed: ';
   readonly reason = computed(() => {
+    if (this.isLegacyRetest()) {
+      return 'No confirmed live entry. This older record did not capture which retest check stopped it.';
+    }
     const reason = this.decisionReason();
     return reason?.startsWith(this.preflightPrefix) ? 'Live execution preflight failed' : reason;
   });

@@ -77,7 +77,10 @@ class LiveRetestTest {
                     650);
             if (!levelStillHolds) {
                 verifyDecision(
-                        verification, retest, "BLOCKED", "Live price had reached the stop level");
+                        verification,
+                        retest,
+                        "BLOCKED",
+                        longSetup ? "live price 99.9, stop 100" : "live price 100.1, stop 100");
                 verifyNoInteractions(execution);
                 return;
             }
@@ -123,7 +126,13 @@ class LiveRetestTest {
                     monitor.verification(),
                     continuation,
                     "NO_FRESH_BREAKOUT",
-                    "Reason: The previous candle closed outside the opening range");
+                    "Reason: The previous candle closed outside the opening range (101.1 vs"
+                            + " 99–100)");
+            verifyDecision(
+                    monitor.verification(),
+                    continuation,
+                    "NO_FRESH_BREAKOUT",
+                    "Candle volume 300 · Baseline 100.00 · Required volume 150.0000");
 
             var breakout = open.plusMinutes(40);
             sendBar(ticks, breakout, true, "99.7", "101.25", "99.6", "101.10", 600);
@@ -136,7 +145,38 @@ class LiveRetestTest {
                     monitor.verification(),
                     failure,
                     "RETEST_INVALIDATED",
-                    "Reason: The opening-range level no longer holds");
+                    "Close 99.75 had to stay above 100");
+            verifyNoInteractions(monitor.execution());
+        } finally {
+            monitor.live().shutdownExecutionExecutor();
+        }
+    }
+
+    @Test
+    void explainsThePriceCheckThatPreventedRetestConfirmationAtExpiry() {
+        var open = sessionOpen();
+        var monitor = monitor();
+        try {
+            var ticks = monitor.start();
+            sendOpeningRange(ticks, open, true);
+            sendBar(ticks, open.plusMinutes(25), true, "100", "101.2", "99.8", "101.1", 300);
+            for (int minute : List.of(30, 35, 40)) {
+                sendBar(
+                        ticks,
+                        open.plusMinutes(minute),
+                        true,
+                        "101.1",
+                        "101.8",
+                        "101",
+                        "101.7",
+                        100);
+            }
+            ticks.accept(tick(open.plusMinutes(45), true, "101.7", 1));
+            verifyDecision(
+                    monitor.verification(),
+                    open.plusMinutes(40),
+                    "RETEST_EXPIRED",
+                    "Candle low 101 missed breakout level 100 by 1. Maximum distance");
             verifyNoInteractions(monitor.execution());
         } finally {
             monitor.live().shutdownExecutionExecutor();
