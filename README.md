@@ -240,6 +240,8 @@ The execution boundary supports regular Kite orders, status reconciliation, part
 
 Automated entries require a confirmed opening-range retest. A fresh, volume-qualified break starts a three-candle window for price to revisit the level and close firmly on the breakout side, aligned with VWAP. The same retest rule powers strategy replay and live paper comparison.
 
+Signal Verification shows the retest stage and relevant prices. Monitor startup restores setup state from completed candles. Live candles drive entry decisions after startup.
+
 Kite enforces a two-minute expiry on automated limit entries. During normal reconciliation, QuantPilot also requests cancellation of expired automated DAY entries that Kite still shows as working. Confirmed fills remain eligible for protective exits.
 
 The execution request is stored before later reconciliation. Status polling updates the same row and appends an `execution_order_event` record for each observed state. A local deployment cannot receive Kite postbacks without a public HTTPS callback, so this release uses scheduled polling for tracked `PENDING`, `OPEN`, and `PARTIALLY_FILLED` orders.

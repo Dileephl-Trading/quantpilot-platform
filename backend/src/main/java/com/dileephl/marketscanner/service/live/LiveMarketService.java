@@ -365,10 +365,18 @@ public class LiveMarketService {
         retests.reset();
         partialBuckets.clear();
         for (WatchlistEntryEntity entry : entries) {
-            symbolsByToken.put(entry.getInstrumentToken(), entry.getSymbol());
-            candlesBySymbol.put(
-                    entry.getSymbol(),
-                    new ArrayList<>(startupHistory.get(entry.getInstrumentToken())));
+            long token = entry.getInstrumentToken();
+            String symbol = entry.getSymbol();
+            List<Candle> history = new ArrayList<>(startupHistory.get(token));
+            symbolsByToken.put(token, symbol);
+            candlesBySymbol.put(symbol, history);
+            retests.restore(
+                    symbol,
+                    history,
+                    sessionStart,
+                    interval.candleDuration(),
+                    scannerProperties,
+                    signalEngine);
         }
         Set<Long> tokens = Set.copyOf(symbolsByToken.keySet());
         liveFeed.start(tokens, this::acceptTick);
@@ -624,7 +632,7 @@ public class LiveMarketService {
                         ? ""
                         : confirmed
                                 ? "Live price had reached the stop level when the retest candle"
-                                      + " completed"
+                                        + " completed"
                                 : describeRetest(retest.stage());
         String evaluationType =
                 !scannerProperties.isEnabled()
@@ -641,7 +649,8 @@ public class LiveMarketService {
         String reasons =
                 entryBlock.isEmpty()
                                 || (signal.type() == SignalEngine.SignalType.NO_TRADE
-                                        && retest.stage() == OpeningRangeRetest.Stage.NONE)
+                                        && retest.stage()
+                                                == OpeningRangeRetest.Stage.NO_FRESH_BREAKOUT)
                         ? scanReasons
                         : scanReasons + " · " + entryBlock;
         candleRepository.save(
@@ -659,13 +668,15 @@ public class LiveMarketService {
                         signal == null ? null : signal.averageVolume(),
                         signal == null ? null : signal.volumeThreshold(),
                         reasons));
-        if (signal != null
-                && signal.type() != SignalEngine.SignalType.NO_TRADE
-                && !signalRepository.existsByProviderAndInstrumentTokenAndCandleStart(
-                        liveFeed.providerName(), instrumentToken, candle.timestamp())) {
+        String provider = liveFeed.providerName();
+        boolean actionable = signal != null && signal.type() != SignalEngine.SignalType.NO_TRADE;
+        boolean retestEnded = unconfirmedRetestEnded(retest);
+        if (actionable) {
+            if (signalRepository.existsByProviderAndInstrumentTokenAndCandleStart(
+                    provider, instrumentToken, candle.timestamp())) return;
             signalRepository.save(
                     new LiveSignalEntity(
-                            liveFeed.providerName(),
+                            provider,
                             instrumentToken,
                             symbol,
                             candle.timestamp(),
@@ -678,50 +689,97 @@ public class LiveMarketService {
                             signal.averageVolume(),
                             signal.volumeThreshold(),
                             reasons));
-            if (entryAllowed) {
-                CandleInterval interval = activeInterval;
-                long generation = subscription;
-                executionExecutor.submit(
-                        () -> {
-                            if (!isCurrentSubscription(generation)) return;
-                            automatedExecution.onConfirmedRetest(
-                                    liveFeed.providerName(),
+        }
+        if (entryAllowed) {
+            CandleInterval interval = activeInterval;
+            long generation = subscription;
+            executionExecutor.submit(
+                    () -> {
+                        if (!isCurrentSubscription(generation)) return;
+                        automatedExecution.onConfirmedRetest(
+                                provider, instrumentToken, symbol, candle, signal, interval);
+                    });
+        } else if (actionable || retestEnded) {
+            TradeSignal reviewed =
+                    retestEnded ? retest.signalForSetup(scan, List.of(entryBlock)) : signal;
+            String decision = retestDecision(retest.stage());
+            String analysis = retestAnalysis(history, reviewed, retest, decision, entryBlock);
+            executionExecutor.submit(
+                    () ->
+                            verificationService.record(
+                                    provider,
                                     instrumentToken,
                                     symbol,
                                     candle,
-                                    signal,
-                                    interval);
-                        });
-            } else {
-                String decision =
-                        retest.stage() == OpeningRangeRetest.Stage.WAITING
-                                ? "WAITING_FOR_RETEST"
-                                : "BLOCKED";
-                executionExecutor.submit(
-                        () ->
-                                verificationService.record(
-                                        liveFeed.providerName(),
-                                        instrumentToken,
-                                        symbol,
-                                        candle,
-                                        signal,
-                                        decision,
-                                        entryBlock,
-                                        null));
-            }
+                                    reviewed,
+                                    decision,
+                                    analysis,
+                                    null));
         }
+    }
+
+    private boolean unconfirmedRetestEnded(OpeningRangeRetest.Evaluation retest) {
+        return retest != null
+                && (retest.stage() == OpeningRangeRetest.Stage.EXPIRED
+                        || retest.stage() == OpeningRangeRetest.Stage.INVALIDATED)
+                && !retest.setup().confirmed();
+    }
+
+    private String retestDecision(OpeningRangeRetest.Stage stage) {
+        return switch (stage) {
+            case NO_FRESH_BREAKOUT -> "NO_FRESH_BREAKOUT";
+            case WAITING -> "WAITING_FOR_RETEST";
+            case EXPIRED -> "RETEST_EXPIRED";
+            case INVALIDATED -> "RETEST_INVALIDATED";
+            case ALREADY_CONFIRMED -> "RETEST_ALREADY_CONFIRMED";
+            case INCOMPLETE_DATA -> "INCOMPLETE_DATA";
+            case CONFIRMED -> "BLOCKED";
+        };
     }
 
     private String describeRetest(OpeningRangeRetest.Stage stage) {
         return switch (stage) {
-            case WAITING -> "Waiting for a completed retest of the opening-range level";
-            case INVALIDATED -> "Retest setup invalidated at the opening-range level";
-            case EXPIRED -> "The three-candle retest window expired";
+            case NO_FRESH_BREAKOUT ->
+                    "The previous candle closed outside the opening range. A fresh breakout needs"
+                            + " a prior close inside the range.";
+            case WAITING ->
+                    "Waiting for a candle to retest the breakout level and close on its breakout"
+                        + " side.";
+            case INVALIDATED -> "The opening-range level no longer holds. The setup was cleared.";
+            case EXPIRED -> "The three-candle window ended without a confirmed retest.";
+            case ALREADY_CONFIRMED -> "This breakout already had one confirmed retest.";
             case INCOMPLETE_DATA ->
-                    "Retest requires complete opening-range and consecutive candles";
-            case NONE -> "A fresh breakout and confirmed retest are required for live entry";
-            case CONFIRMED -> "Retest confirmed";
+                    "Retest evaluation needs the full opening range and consecutive completed"
+                        + " candles.";
+            case CONFIRMED -> "Retest confirmed.";
         };
+    }
+
+    private String retestAnalysis(
+            List<Candle> history,
+            TradeSignal signal,
+            OpeningRangeRetest.Evaluation retest,
+            String decision,
+            String reason) {
+        String levels =
+                "Previous close "
+                        + history.get(history.size() - 2).close().toPlainString()
+                        + " · Current close "
+                        + signal.referencePrice().toPlainString()
+                        + "\nOpening range "
+                        + signal.openingRangeLow().toPlainString()
+                        + " – "
+                        + signal.openingRangeHigh().toPlainString()
+                        + " · VWAP "
+                        + signal.vwap().toPlainString();
+        if (retest.setup() != null) {
+            levels +=
+                    "\nBreakout level "
+                            + retest.setup().level().toPlainString()
+                            + " · Breakout candle "
+                            + retest.setup().breakoutCandle().withOffsetSameInstant(INDIA_OFFSET);
+        }
+        return levels + "\n\nDecision: " + decision + "\nReason: " + reason;
     }
 
     private void repairCandle(long token, String symbol, OffsetDateTime start, long generation) {
@@ -763,6 +821,15 @@ public class LiveMarketService {
             return;
         history.add(candle);
         history.sort(Comparator.comparing(Candle::timestamp));
+        if (history.getLast().timestamp().isEqual(candle.timestamp())) {
+            retests.restore(
+                    symbol,
+                    history,
+                    sessionStart(),
+                    activeInterval.candleDuration(),
+                    scannerProperties,
+                    signalEngine);
+        }
         if (paper.enabled()) paper.repairHistory(symbol, candle);
     }
 }

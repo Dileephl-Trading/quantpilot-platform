@@ -1,6 +1,8 @@
 package com.dileephl.marketscanner.service.strategy;
 
+import com.dileephl.marketscanner.config.ScannerProperties;
 import com.dileephl.marketscanner.model.OrderSide;
+import com.dileephl.marketscanner.service.SignalEngine;
 import com.dileephl.marketscanner.service.SignalEngine.Candle;
 import com.dileephl.marketscanner.service.SignalEngine.SignalType;
 import com.dileephl.marketscanner.service.SignalEngine.TradeSignal;
@@ -26,6 +28,29 @@ public final class OpeningRangeRetest {
         setups.clear();
     }
 
+    /** Rebuilds setup state from completed bars without publishing their decisions. */
+    public void restore(
+            String symbol,
+            List<Candle> history,
+            OffsetDateTime sessionOpen,
+            Duration interval,
+            ScannerProperties properties,
+            SignalEngine scanner) {
+        setups.remove(symbol);
+        if (!properties.isEnabled()) return;
+        int first = Math.max(properties.getMinimumCandles(), history.size() - RETEST_BARS);
+        for (int end = first; end <= history.size(); end++) {
+            List<Candle> completed = history.subList(0, end);
+            if (completed.stream().noneMatch(candle -> candle.volume() > 0)) continue;
+            evaluate(
+                    completed,
+                    scanner.evaluate(symbol, completed),
+                    sessionOpen,
+                    properties.getOpeningRangeCandles(),
+                    interval);
+        }
+    }
+
     public Evaluation evaluate(
             List<Candle> history,
             TradeSignal signal,
@@ -49,14 +74,14 @@ public final class OpeningRangeRetest {
         OrderSide cross = freshCross(previous, candle, signal);
         Setup setup = setups.get(symbol);
         if (setup != null && setup.lastCandle().isEqual(candle.timestamp())) {
-            return new Evaluation(Stage.NONE, null, null, range);
+            return new Evaluation(Stage.NO_FRESH_BREAKOUT, null, null, range);
         }
         if (setup != null && setup.lastCandle().isEqual(previous.timestamp())) {
             return update(symbol, setup, candle, signal, cross, range, interval);
         }
         setups.remove(symbol);
         if (cross == null || cross != signalSide(signal)) {
-            return new Evaluation(Stage.NONE, null, cross, range);
+            return new Evaluation(Stage.NO_FRESH_BREAKOUT, null, cross, range);
         }
 
         BigDecimal level = rangeLevel(cross, signal);
@@ -74,10 +99,15 @@ public final class OpeningRangeRetest {
             OrderSide cross,
             BigDecimal range,
             Duration interval) {
-        if (candle.timestamp()
-                .isAfter(setup.breakoutCandle().plus(interval.multipliedBy(RETEST_BARS)))) {
+        OffsetDateTime lastRetestCandle =
+                setup.breakoutCandle().plus(interval.multipliedBy(RETEST_BARS));
+        if (candle.timestamp().isAfter(lastRetestCandle)) {
             setups.remove(symbol);
-            return new Evaluation(Stage.EXPIRED, setup, cross, range);
+            return new Evaluation(
+                    setup.confirmed() ? Stage.ALREADY_CONFIRMED : Stage.EXPIRED,
+                    setup,
+                    cross,
+                    range);
         }
 
         boolean longSetup = setup.side() == OrderSide.BUY;
@@ -101,8 +131,15 @@ public final class OpeningRangeRetest {
                         && goodClose(candle, setup.side())
                         && within(candle.close(), setup.level(), range.multiply(MAX_EXTENSION));
         Setup next = setup.advance(candle, extreme, confirmed || setup.confirmed());
+        if (!next.confirmed() && candle.timestamp().isEqual(lastRetestCandle)) {
+            setups.remove(symbol);
+            return new Evaluation(Stage.EXPIRED, next, cross, range);
+        }
         setups.put(symbol, next);
-        Stage stage = confirmed ? Stage.CONFIRMED : next.confirmed() ? Stage.NONE : Stage.WAITING;
+        Stage stage =
+                confirmed
+                        ? Stage.CONFIRMED
+                        : next.confirmed() ? Stage.ALREADY_CONFIRMED : Stage.WAITING;
         return new Evaluation(stage, next, cross, range);
     }
 
@@ -174,9 +211,10 @@ public final class OpeningRangeRetest {
     }
 
     public enum Stage {
-        NONE,
+        NO_FRESH_BREAKOUT,
         WAITING,
         CONFIRMED,
+        ALREADY_CONFIRMED,
         EXPIRED,
         INVALIDATED,
         INCOMPLETE_DATA
@@ -195,6 +233,17 @@ public final class OpeningRangeRetest {
         public TradeSignal confirmedSignal(TradeSignal signal) {
             if (stage != Stage.CONFIRMED)
                 throw new IllegalStateException("Retest is not confirmed");
+            return signalForSetup(
+                    signal,
+                    List.of(
+                            "Fresh, volume-confirmed breakout at " + setup.breakoutCandle(),
+                            "Retest held the opening-range level at "
+                                    + setup.level().toPlainString(),
+                            "Confirmation candle closed away from the level and stayed aligned with"
+                                    + " VWAP"));
+        }
+
+        public TradeSignal signalForSetup(TradeSignal signal, List<String> reasons) {
             return new TradeSignal(
                     signal.symbol(),
                     setup.side() == OrderSide.BUY ? SignalType.WATCH_LONG : SignalType.WATCH_SHORT,
@@ -205,12 +254,7 @@ public final class OpeningRangeRetest {
                     signal.averageVolume(),
                     signal.volumeThreshold(),
                     setup.level(),
-                    List.of(
-                            "Fresh, volume-confirmed breakout at " + setup.breakoutCandle(),
-                            "Retest held the opening-range level at "
-                                    + setup.level().toPlainString(),
-                            "Confirmation candle closed away from the level and stayed aligned with"
-                                    + " VWAP"));
+                    reasons);
         }
     }
 
