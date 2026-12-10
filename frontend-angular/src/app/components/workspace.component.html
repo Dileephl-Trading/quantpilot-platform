@@ -1,7 +1,20 @@
-<section class="heading"><h1>{{definition().title}}</h1>@if (definition().datasets.length) { <button mat-stroked-button (click)="reload()" [disabled]="loading()">{{loading() ? 'Refreshing…' : 'Refresh'}}</button> }</section>
+<section class="heading">
+  <h1>{{definition().title}}</h1>
+  @if (definition().datasets.length) {
+    <div class="heading-actions">
+      @if (definition().pdfTitle) {
+        <button mat-stroked-button (click)="downloadPdf()" [disabled]="downloadingPdf()">
+          {{downloadingPdf() ? 'Preparing PDF…' : 'Download PDF'}}
+        </button>
+      }
+      <button mat-stroked-button (click)="reload()" [disabled]="loading()">{{loading() ? 'Refreshing…' : 'Refresh'}}</button>
+    </div>
+  }
+</section>
 @if (definition().tradingDates) {
-  <qp-trading-date-picker [date]="tradingDate()" [disabled]="loading()" (changed)="changeTradingDate($event)" />
+  <qp-trading-date-picker [date]="tradingDate()" [disabled]="loading() || downloadingPdf()" (changed)="changeTradingDate($event)" />
 }
+@if (pdfError()) { <p class="feedback" role="alert">{{pdfError()}}</p> }
 @if (loading()) { <mat-progress-bar mode="indeterminate" /> }
 @for (dataset of definition().datasets; track dataset.endpoint) {
   <mat-card class="panel">
@@ -44,6 +57,20 @@
       @if (dataset.paginated) {
         <mat-paginator aria-label="Table pages" [length]="state.count" [pageIndex]="state.page" [pageSize]="10"
           [hidePageSize]="true" (page)="read(dataset, $event.pageIndex)" />
+      }
+      @if (dataset.showRealisedPnlTotal && !state.error) {
+        <div class="realised-total">
+          <span><strong>Total realised P&amp;L</strong> <small class="muted">Before charges</small></span>
+          @if (state.totalRealisedPnl != null) {
+            <strong [class.gain]="state.totalRealisedPnl > 0" [class.loss]="state.totalRealisedPnl < 0">
+              {{state.totalRealisedPnl | currency:'INR'}}
+            </strong>
+          } @else if (state.totalRealisedPnl === null) {
+            <span class="muted">No recorded realised P&amp;L</span>
+          } @else {
+            <span class="muted">Total unavailable</span>
+          }
+        </div>
       }
     }
   </mat-card>

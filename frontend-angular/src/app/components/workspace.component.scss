@@ -1,4 +1,7 @@
-.heading { display:flex; justify-content:space-between; align-items:center; gap:var(--qp-layout-gap); margin:0 0 var(--qp-layout-gap); }
+.heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:var(--qp-layout-gap); margin:0 0 var(--qp-layout-gap); }
+.heading-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.realised-total { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:10px 2px 2px; border-top:1px solid var(--border-hairline); }
+.realised-total small { margin-inline-start:6px; }
 mat-progress-bar { margin-bottom:12px; border-radius:4px; }
 mat-card.panel { margin:0 0 16px; background:var(--bg-panel); border:1px solid var(--border-hairline); border-radius:var(--qp-panel-radius); padding:var(--qp-panel-padding); box-shadow:none; }
 h2 { font-size:1.05rem; }

@@ -1,6 +1,14 @@
 export type Row = Record<string, unknown>;
 export interface Column { key: string; label: string; format?: 'money' | 'time' | 'decision' | 'verification'; }
-export interface Dataset { title: string; endpoint: string; columns: Column[]; paginated?: boolean; pageKey?: string; }
+export interface Dataset {
+  title: string;
+  endpoint: string;
+  columns: Column[];
+  paginated?: boolean;
+  pageKey?: string;
+  pdfColumns?: Column[];
+  showRealisedPnlTotal?: boolean;
+}
 export interface Field { key: string; label: string; type?: 'number' | 'boolean'; options?: string[]; optional?: boolean; }
 export interface Task {
   label: string;
@@ -13,4 +21,4 @@ export interface Task {
   load?: boolean;
   rowKey?: string;
 }
-export interface Workspace { title: string; refreshMs?: number; tradingDates?: boolean; datasets: Dataset[]; tasks?: Task[]; }
+export interface Workspace { title: string; pdfTitle?: string; refreshMs?: number; tradingDates?: boolean; datasets: Dataset[]; tasks?: Task[]; }

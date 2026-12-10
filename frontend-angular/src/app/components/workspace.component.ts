@@ -16,7 +16,7 @@ import { Dataset, Row, Task, Workspace } from '../models/workspace';
 
 import { istTradingDate, TradingDatePickerComponent } from './trading-date-picker.component';
 
-interface TableState { rows: Row[]; count: number; page: number; error?: string; }
+interface TableState { rows: Row[]; count: number; page: number; totalRealisedPnl?: number | null; error?: string; }
 
 @Component({
   selector: 'qp-workspace',
@@ -41,9 +41,12 @@ export class WorkspaceComponent implements OnInit {
   readonly result = signal<unknown>(undefined);
   private destroyed = false;
   readonly tradingDate = signal(istTradingDate());
+  readonly downloadingPdf = signal(false);
+  readonly pdfError = signal('');
 
   changeTradingDate(date: string) {
     this.tradingDate.set(date);
+    this.pdfError.set('');
     this.states.set({});
     void this.reload();
   }
@@ -57,7 +60,9 @@ export class WorkspaceComponent implements OnInit {
     void this.reload();
     const refreshMs = this.definition().refreshMs;
     if (refreshMs) {
-      const timer = window.setInterval(() => { if (!document.hidden && !this.busy()) void this.reload(); }, refreshMs);
+      const timer = window.setInterval(() => {
+        if (!document.hidden && !this.busy() && !this.downloadingPdf()) void this.reload();
+      }, refreshMs);
       this.destroy.onDestroy(() => window.clearInterval(timer));
     }
   }
@@ -82,16 +87,72 @@ export class WorkspaceComponent implements OnInit {
   }
 
   async read(dataset: Dataset, page = 0) {
-    let path = dataset.paginated ? dataset.endpoint + (dataset.endpoint.includes('?') ? '&' : '?') + 'page=' + page + '&pageSize=10' : dataset.endpoint;
     const date = this.tradingDate();
-    if (this.definition().tradingDates) path += (path.includes('?') ? '&' : '?') + 'date=' + date;
     try {
-      const payload = await this.api.request<Row[] | Row>(path);
+      const result = await this.readDataset(dataset, date, page, 10);
       if (date !== this.tradingDate() || this.destroyed) return;
-      const data = dataset.pageKey ? (payload as Row)[dataset.pageKey] as Row : payload;
-      const items = Array.isArray(data) ? data : dataset.paginated ? (data['items'] as Row[] ?? []) : [data];
-      this.states.update(states => ({ ...states, [dataset.endpoint]: { rows: items, count: dataset.paginated ? Number((data as Row)['totalElements'] ?? items.length) : items.length, page } }));
+      this.states.update(states => ({ ...states, [dataset.endpoint]: { ...result, page } }));
     } catch (error) { if (date !== this.tradingDate() || this.destroyed) return; this.states.update(states => ({ ...states, [dataset.endpoint]: { rows: [], count: 0, page, error: this.message(error) } })); }
+  }
+
+  private async readDataset(dataset: Dataset, date: string, page: number, pageSize: number) {
+    const params = new URLSearchParams();
+    if (dataset.paginated) {
+      params.set('page', String(page));
+      params.set('pageSize', String(pageSize));
+    }
+    if (this.definition().tradingDates) params.set('date', date);
+    const separator = dataset.endpoint.includes('?') ? '&' : '?';
+    const path = params.size ? dataset.endpoint + separator + params : dataset.endpoint;
+    const payload = await this.api.request<Row[] | Row>(path);
+    const data = dataset.pageKey ? (payload as Row)[dataset.pageKey] as Row : payload;
+    const rows = Array.isArray(data) ? data : dataset.paginated ? (data['items'] as Row[] ?? []) : [data];
+    return {
+      rows,
+      count: dataset.paginated ? Number((data as Row)['totalElements'] ?? rows.length) : rows.length,
+      totalPages: Number((data as Row)['totalPages'] ?? 1),
+      totalRealisedPnl: 'totalRealisedPnl' in data ? this.numeric((data as Row)['totalRealisedPnl']) : undefined,
+    };
+  }
+
+  async downloadPdf() {
+    const { pdfTitle, datasets } = this.definition();
+    if (!pdfTitle || this.downloadingPdf()) return;
+    const date = this.tradingDate();
+    this.downloadingPdf.set(true);
+    this.pdfError.set('');
+    try {
+      const { createHistoryPdf } = await import('../core/history-pdf');
+      const sections = [];
+      for (const dataset of datasets) {
+        const first = await this.readDataset(dataset, date, 0, 50);
+        if (dataset.showRealisedPnlTotal && first.totalRealisedPnl === undefined) {
+          throw new Error('The backend did not return the total realised P&L.');
+        }
+        const rows = [...first.rows];
+        for (let page = 1; page < first.totalPages; page++) {
+          if (this.destroyed) return;
+          const next = await this.readDataset(dataset, date, page, 50);
+          if (next.count !== first.count || next.totalRealisedPnl !== first.totalRealisedPnl) {
+            throw new Error('History changed during export. Download again.');
+          }
+          rows.push(...next.rows);
+        }
+        if (rows.length !== first.count) throw new Error('History changed during export. Download again.');
+        sections.push({
+          title: dataset.title, columns: dataset.pdfColumns ?? dataset.columns, rows,
+          totalRealisedPnl: dataset.showRealisedPnlTotal ? first.totalRealisedPnl : undefined,
+        });
+      }
+      if (!this.destroyed) {
+        const filename = pdfTitle.toLowerCase().replaceAll(' ', '-');
+        createHistoryPdf(pdfTitle, date, sections).save(`quantpilot-${filename}-${date}.pdf`);
+      }
+    } catch (error) {
+      if (!this.destroyed) this.pdfError.set(this.message(error));
+    } finally {
+      this.downloadingPdf.set(false);
+    }
   }
 
   async run(task: Task) {

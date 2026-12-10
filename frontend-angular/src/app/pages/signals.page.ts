@@ -9,6 +9,7 @@ import { Workspace } from '../models/workspace';
 export class SignalsPage {
   readonly definition: Workspace = {
   "title": "Trade setup history",
+  "pdfTitle": "Scanner history",
   "tradingDates": true,
   "datasets": [
     {
@@ -21,7 +22,7 @@ export class SignalsPage {
           "label": "Symbol"
         },
         {
-          "key": "type",
+          "key": "evaluationType",
           "label": "Signal"
         },
         {
@@ -30,7 +31,7 @@ export class SignalsPage {
           "format": "time"
         },
         {
-          "key": "reason",
+          "key": "reasons",
           "label": "Reason"
         }
       ],

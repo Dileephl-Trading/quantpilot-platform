@@ -63,7 +63,7 @@ public class SignalVerificationService {
         var window = TradingHistoryWindow.of(date, days);
         return PagedResponse.from(
                 repository
-                        .findByCandleStartGreaterThanEqualAndCandleStartLessThanOrderByCandleStartDesc(
+                        .findByCandleStartGreaterThanEqualAndCandleStartLessThanOrderByCandleStartDescIdAsc(
                                 window.start(),
                                 window.end(),
                                 PageRequest.of(

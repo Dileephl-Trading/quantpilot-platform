@@ -17,7 +17,7 @@ public interface LiveCandleRepository extends JpaRepository<LiveCandleEntity, UU
                     OffsetDateTime start, OffsetDateTime end, Pageable page);
 
     Page<LiveCandleEntity>
-            findByCandleStartGreaterThanEqualAndCandleStartLessThanAndEvaluationTypeInOrderByCandleStartDesc(
+            findByCandleStartGreaterThanEqualAndCandleStartLessThanAndEvaluationTypeInOrderByCandleStartDescIdAsc(
                     OffsetDateTime start,
                     OffsetDateTime end,
                     Collection<String> evaluationTypes,

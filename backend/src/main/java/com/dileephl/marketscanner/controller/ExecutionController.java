@@ -3,7 +3,7 @@ package com.dileephl.marketscanner.controller;
 import com.dileephl.marketscanner.dto.BrokerOrderRequest;
 import com.dileephl.marketscanner.dto.BrokerOrderResponse;
 import com.dileephl.marketscanner.dto.ExecutionOrderEventView;
-import com.dileephl.marketscanner.dto.ExecutionOrderHistoryView;
+import com.dileephl.marketscanner.dto.ExecutionOrderHistoryPage;
 import com.dileephl.marketscanner.dto.ExecutionOrderView;
 import com.dileephl.marketscanner.dto.OrderPreview;
 import com.dileephl.marketscanner.dto.PagedResponse;
@@ -69,7 +69,7 @@ public class ExecutionController {
     }
 
     @GetMapping("/orders/history/page")
-    public PagedResponse<ExecutionOrderHistoryView> orderHistoryPage(
+    public ExecutionOrderHistoryPage orderHistoryPage(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
                     LocalDate date,
             @RequestParam(defaultValue = "7") int days,

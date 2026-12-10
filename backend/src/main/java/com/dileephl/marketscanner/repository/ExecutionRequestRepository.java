@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -20,8 +21,17 @@ import java.util.UUID;
 public interface ExecutionRequestRepository extends JpaRepository<ExecutionRequestEntity, UUID> {
 
     Page<ExecutionRequestEntity>
-            findByProtectiveFalseAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDesc(
+            findByProtectiveFalseAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDescIdAsc(
                     OffsetDateTime start, OffsetDateTime end, Pageable page);
+
+    @Query(
+            """
+            select sum(request.realisedPnl) from ExecutionRequestEntity request
+            where request.protective = false
+              and request.createdAt >= :start and request.createdAt < :end
+            """)
+    BigDecimal sumRealisedPnlForEntries(
+            @Param("start") OffsetDateTime start, @Param("end") OffsetDateTime end);
 
     Optional<ExecutionRequestEntity> findByIdempotencyKey(String idempotencyKey);
 

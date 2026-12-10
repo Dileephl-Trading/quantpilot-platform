@@ -40,9 +40,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HashMap;
@@ -60,6 +63,29 @@ class BrokerSubmissionRecoveryTest {
     private final AuditTrailService audit = mock(AuditTrailService.class);
     private final SafetyService safety = mock(SafetyService.class);
     private final MarketSessionService marketSessions = mock(MarketSessionService.class);
+
+    @Test
+    void orderHistoryReturnsTheFullIstDayTotalOnEveryPage() {
+        var india = ZoneOffset.ofHoursMinutes(5, 30);
+        var date = LocalDate.now(india).minusDays(1);
+        var start = date.atStartOfDay().atOffset(india);
+        var end = start.plusDays(1);
+        var order = mphasisOrder("entry", BrokerOrderStatus.OPEN, 0, start.plusHours(10));
+        var entry = ExecutionRequestEntity.from("entry", mphasisRequest("DAY"), order);
+        var page = PageRequest.of(1, 1);
+        when(requests
+                        .findByProtectiveFalseAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDescIdAsc(
+                                start, end, page))
+                .thenReturn(new PageImpl<>(List.of(entry), page, 3));
+        when(requests.sumRealisedPnlForEntries(start, end)).thenReturn(new BigDecimal("8.50"));
+
+        var result = service().trackedOrderHistoryPage(7, 1, 1, date);
+
+        assertEquals(3, result.totalElements());
+        assertEquals("entry", result.items().getFirst().orderId());
+        assertNull(result.items().getFirst().realisedPnl());
+        assertEquals(new BigDecimal("8.50"), result.totalRealisedPnl());
+    }
 
     @Test
     void expiresAnOlderDayEntryAndProtectsAFillThatArrivesDuringCancellation() {

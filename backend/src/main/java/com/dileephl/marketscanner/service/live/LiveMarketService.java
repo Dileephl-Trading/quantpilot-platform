@@ -532,7 +532,7 @@ public class LiveMarketService {
                 safeDays,
                 PagedResponse.from(
                         candleRepository
-                                .findByCandleStartGreaterThanEqualAndCandleStartLessThanAndEvaluationTypeInOrderByCandleStartDesc(
+                                .findByCandleStartGreaterThanEqualAndCandleStartLessThanAndEvaluationTypeInOrderByCandleStartDescIdAsc(
                                         window.start(),
                                         window.end(),
                                         ACTIONABLE_EVALUATIONS,
