@@ -9,7 +9,7 @@ import com.dileephl.marketscanner.dto.BrokerOrderResponse;
 import com.dileephl.marketscanner.dto.BrokerPosition;
 import com.dileephl.marketscanner.dto.BrokerTrade;
 import com.dileephl.marketscanner.dto.ExecutionOrderEventView;
-import com.dileephl.marketscanner.dto.ExecutionOrderHistoryView;
+import com.dileephl.marketscanner.dto.ExecutionOrderHistoryPage;
 import com.dileephl.marketscanner.dto.ExecutionOrderView;
 import com.dileephl.marketscanner.dto.OrderPreview;
 import com.dileephl.marketscanner.dto.PagedResponse;
@@ -38,6 +38,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -746,24 +747,28 @@ public class BrokerOrderExecutionService {
                 ExecutionRequestEntity::view);
     }
 
-    @Transactional(readOnly = true)
-    public PagedResponse<ExecutionOrderHistoryView> trackedOrderHistoryPage(
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ExecutionOrderHistoryPage trackedOrderHistoryPage(
             int days, int page, int pageSize, LocalDate date) {
         var window = TradingHistoryWindow.of(date, days);
         var source =
                 requests
-                        .findByProtectiveFalseAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDesc(
+                        .findByProtectiveFalseAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDescIdAsc(
                                 window.start(),
                                 window.end(),
                                 PageRequest.of(Math.max(0, page), Math.clamp(pageSize, 1, 50)));
-        return PagedResponse.from(
-                source,
-                entry ->
-                        entry.history(
-                                requests.findByParentOrderIdAndExitRole(entry.orderId(), "STOP")
-                                        .orElse(null),
-                                requests.findByParentOrderIdAndExitRole(entry.orderId(), "TARGET")
-                                        .orElse(null)));
+        return new ExecutionOrderHistoryPage(
+                PagedResponse.from(
+                        source,
+                        entry ->
+                                entry.history(
+                                        requests.findByParentOrderIdAndExitRole(
+                                                        entry.orderId(), "STOP")
+                                                .orElse(null),
+                                        requests.findByParentOrderIdAndExitRole(
+                                                        entry.orderId(), "TARGET")
+                                                .orElse(null))),
+                requests.sumRealisedPnlForEntries(window.start(), window.end()));
     }
 
     @Transactional(readOnly = true)

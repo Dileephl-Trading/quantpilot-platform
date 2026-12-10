@@ -9,12 +9,27 @@ import { Workspace } from '../models/workspace';
 export class OrdersPage {
   readonly definition: Workspace = {
   "title": "Order history",
+  "pdfTitle": "Order history",
   "refreshMs": 5000,
   "tradingDates": true,
   "datasets": [
     {
       "title": "Order lifecycle",
       "endpoint": "execution/orders/history/page?days=7",
+      "showRealisedPnlTotal": true,
+      "pdfColumns": [
+        { "key": "createdAt", "label": "Placed (IST)", "format": "time" },
+        { "key": "symbol", "label": "Symbol" },
+        { "key": "orderId", "label": "Order ID" },
+        { "key": "entrySide", "label": "Side" },
+        { "key": "entryStatus", "label": "Entry status" },
+        { "key": "entryFilledQuantity", "label": "Filled qty" },
+        { "key": "entryAveragePrice", "label": "Entry avg", "format": "money" },
+        { "key": "exitFilledQuantity", "label": "Exit qty" },
+        { "key": "exitAveragePrice", "label": "Exit avg", "format": "money" },
+        { "key": "exitSource", "label": "Exit source" },
+        { "key": "realisedPnl", "label": "Realised P&L", "format": "money" }
+      ],
       "columns": [
         { "key": "positionStatus", "label": "Position" },
         { "key": "exitSource", "label": "Exit source" },
