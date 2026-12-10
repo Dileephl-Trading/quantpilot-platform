@@ -20,8 +20,6 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /** Exposes instrument lookup, instrument sync and historical candles. */
 @RestController
@@ -51,11 +49,6 @@ public class MarketDataController {
             @RequestParam(required = false, defaultValue = "") String query,
             @RequestParam(required = false, defaultValue = "") String sector) {
         return ResponseEntity.ok(marketInstrumentService.filterNseCashEquities(query, sector));
-    }
-
-    @GetMapping("/groups")
-    public ResponseEntity<Map<String, Set<String>>> groups() {
-        return ResponseEntity.ok(marketInstrumentService.predefinedGroups());
     }
 
     @GetMapping("/historical-candles")
