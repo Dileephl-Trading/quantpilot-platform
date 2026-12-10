@@ -76,6 +76,7 @@ public class LiveMarketService {
     private FiveMinuteCandleAggregator aggregator;
     private CandleInterval activeInterval;
     private final ScannerProperties scannerProperties;
+    private ScannerProperties.Settings retestSettings;
     private final AutomatedExecutionService automatedExecution;
     private final SignalVerificationService verificationService;
     private final KiteConnectProperties kiteProperties;
@@ -327,7 +328,8 @@ public class LiveMarketService {
         OffsetDateTime now = OffsetDateTime.now(INDIA_OFFSET);
         OffsetDateTime sessionStart =
                 now.toLocalDate().atTime(LocalTime.of(9, 15)).atOffset(INDIA_OFFSET);
-        CandleInterval interval = scannerProperties.getCandleInterval();
+        var settings = scannerProperties.settings();
+        CandleInterval interval = settings.candleInterval();
         long elapsed = Duration.between(sessionStart, now).toSeconds();
         long intervalSeconds = interval.candleDuration().toSeconds();
         OffsetDateTime cutoff =
@@ -364,6 +366,7 @@ public class LiveMarketService {
         symbolsByToken.clear();
         candlesBySymbol.clear();
         retests.reset();
+        retestSettings = settings;
         partialBuckets.clear();
         for (WatchlistEntryEntity entry : entries) {
             long token = entry.getInstrumentToken();
@@ -376,7 +379,7 @@ public class LiveMarketService {
                     history,
                     sessionStart,
                     interval.candleDuration(),
-                    scannerProperties,
+                    settings,
                     signalEngine);
         }
         Set<Long> tokens = Set.copyOf(symbolsByToken.keySet());
@@ -611,10 +614,10 @@ public class LiveMarketService {
         if (paper.enabled()) paper.addBar(symbol, candle);
         if (candleRepository.existsByProviderAndInstrumentTokenAndCandleStart(
                 liveFeed.providerName(), instrumentToken, candle.timestamp())) return;
+        var settings = currentRetestSettings();
         TradeSignal scan =
-                scannerProperties.isEnabled()
-                                && history.size() >= scannerProperties.getMinimumCandles()
-                        ? signalEngine.evaluate(symbol, List.copyOf(history))
+                settings.enabled() && history.size() >= settings.minimumCandles()
+                        ? signalEngine.evaluate(symbol, List.copyOf(history), settings)
                         : null;
         var retest =
                 scan == null
@@ -623,7 +626,7 @@ public class LiveMarketService {
                                 history,
                                 scan,
                                 sessionStart(),
-                                scannerProperties.getOpeningRangeCandles(),
+                                settings.openingRangeCandles(),
                                 activeInterval.candleDuration());
         boolean confirmed = retest != null && retest.stage() == OpeningRangeRetest.Stage.CONFIRMED;
         boolean entryAllowed = confirmed && retest.holdsAt(completionTick.price());
@@ -640,16 +643,14 @@ public class LiveMarketService {
                                 : describeRetest(
                                         retest, history.get(history.size() - 2), candle, scan);
         String evaluationType =
-                !scannerProperties.isEnabled()
+                !settings.enabled()
                         ? "NO_TRADE"
                         : signal == null ? "WARMING_UP" : signal.type().name();
         String scanReasons =
-                !scannerProperties.isEnabled()
+                !settings.enabled()
                         ? "Scanner strategy is disabled"
                         : signal == null
-                                ? "Waiting for "
-                                        + scannerProperties.getMinimumCandles()
-                                        + " completed candles"
+                                ? "Waiting for " + settings.minimumCandles() + " completed candles"
                                 : String.join(" · ", signal.reasons());
         String reasons =
                 entryBlock.isEmpty()
@@ -859,6 +860,15 @@ public class LiveMarketService {
         return generation == subscription;
     }
 
+    private ScannerProperties.Settings currentRetestSettings() {
+        var settings = scannerProperties.settings();
+        if (!settings.equals(retestSettings)) {
+            retests.reset();
+            retestSettings = settings;
+        }
+        return settings;
+    }
+
     private synchronized void replaceHistoryCandle(String symbol, Candle candle, long generation) {
         if (generation != subscription) return;
         List<Candle> history = candlesBySymbol.get(symbol);
@@ -873,7 +883,7 @@ public class LiveMarketService {
                     history,
                     sessionStart(),
                     activeInterval.candleDuration(),
-                    scannerProperties,
+                    currentRetestSettings(),
                     signalEngine);
         }
         if (paper.enabled()) paper.repairHistory(symbol, candle);

@@ -21,55 +21,50 @@ public class SignalEngine {
         this.properties = properties;
     }
 
-    public SignalEngine() {
-        this.properties = new ScannerProperties();
+    public TradeSignal evaluate(String symbol, List<Candle> input) {
+        return evaluate(symbol, input, properties.settings());
     }
 
-    public TradeSignal evaluate(String symbol, List<Candle> input) {
-        if (input == null || input.size() < properties.getMinimumCandles()) {
+    public TradeSignal evaluate(
+            String symbol, List<Candle> input, ScannerProperties.Settings settings) {
+        if (input == null || input.size() < settings.minimumCandles()) {
             throw new IllegalArgumentException(
-                    "At least "
-                            + properties.getMinimumCandles()
-                            + " five-minute candles are required");
+                    "At least " + settings.minimumCandles() + " five-minute candles are required");
         }
 
         List<Candle> candles =
                 input.stream().sorted(Comparator.comparing(Candle::timestamp)).toList();
         Candle current = candles.getLast();
         BigDecimal openingHigh =
-                candles.subList(0, properties.getOpeningRangeCandles()).stream()
+                candles.subList(0, settings.openingRangeCandles()).stream()
                         .map(Candle::high)
                         .max(Comparator.naturalOrder())
                         .orElseThrow();
         BigDecimal openingLow =
-                candles.subList(0, properties.getOpeningRangeCandles()).stream()
+                candles.subList(0, settings.openingRangeCandles()).stream()
                         .map(Candle::low)
                         .min(Comparator.naturalOrder())
                         .orElseThrow();
         BigDecimal vwap = vwap(candles);
         BigDecimal averageVolume =
                 candles
-                        .subList(
-                                candles.size() - 1 - properties.getVolumeLookback(),
-                                candles.size() - 1)
+                        .subList(candles.size() - 1 - settings.volumeLookback(), candles.size() - 1)
                         .stream()
                         .map(candle -> BigDecimal.valueOf(candle.volume()))
                         .reduce(BigDecimal.ZERO, BigDecimal::add)
                         .divide(
-                                BigDecimal.valueOf(properties.getVolumeLookback()),
+                                BigDecimal.valueOf(settings.volumeLookback()),
                                 2,
                                 RoundingMode.HALF_UP);
-        boolean volumeConfirmed =
-                BigDecimal.valueOf(current.volume())
-                                .compareTo(averageVolume.multiply(properties.getVolumeMultiplier()))
-                        >= 0;
+        BigDecimal threshold = averageVolume.multiply(settings.volumeMultiplier());
+        boolean volumeConfirmed = BigDecimal.valueOf(current.volume()).compareTo(threshold) >= 0;
 
         List<String> reasons = new ArrayList<>();
         reasons.add("VWAP=" + vwap);
         reasons.add("Opening range=" + openingLow + "–" + openingHigh);
         reasons.add("Volume confirmation=" + volumeConfirmed);
 
-        if (!properties.isEnabled()) {
+        if (!settings.enabled()) {
             reasons.add("Strategy is disabled by configuration");
             return new TradeSignal(
                     symbol,
@@ -79,7 +74,7 @@ public class SignalEngine {
                     openingHigh,
                     openingLow,
                     averageVolume,
-                    averageVolume.multiply(properties.getVolumeMultiplier()),
+                    threshold,
                     null,
                     List.copyOf(reasons));
         }
@@ -96,7 +91,7 @@ public class SignalEngine {
                     openingHigh,
                     openingLow,
                     averageVolume,
-                    averageVolume.multiply(properties.getVolumeMultiplier()),
+                    threshold,
                     openingHigh,
                     List.copyOf(reasons));
         }
@@ -112,7 +107,7 @@ public class SignalEngine {
                     openingHigh,
                     openingLow,
                     averageVolume,
-                    averageVolume.multiply(properties.getVolumeMultiplier()),
+                    threshold,
                     openingLow,
                     List.copyOf(reasons));
         }
@@ -126,7 +121,7 @@ public class SignalEngine {
                 openingHigh,
                 openingLow,
                 averageVolume,
-                averageVolume.multiply(properties.getVolumeMultiplier()),
+                threshold,
                 null,
                 List.copyOf(reasons));
     }

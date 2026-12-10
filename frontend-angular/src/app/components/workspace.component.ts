@@ -13,10 +13,12 @@ import { MatSelectModule } from '@angular/material/select';
 import { ApiService } from '../core/api.service';
 import { VerificationAnalysisComponent } from './verification-analysis.component';
 import { Dataset, Row, Task, Workspace } from '../models/workspace';
+import type { HistoryReportSection } from '../core/history-pdf';
 
 import { istTradingDate, TradingDatePickerComponent } from './trading-date-picker.component';
 
 interface TableState { rows: Row[]; count: number; page: number; totalRealisedPnl?: number | null; error?: string; }
+type DatasetQuery = Pick<Dataset, 'endpoint' | 'paginated' | 'pageKey'>;
 
 @Component({
   selector: 'qp-workspace',
@@ -95,7 +97,7 @@ export class WorkspaceComponent implements OnInit {
     } catch (error) { if (date !== this.tradingDate() || this.destroyed) return; this.states.update(states => ({ ...states, [dataset.endpoint]: { rows: [], count: 0, page, error: this.message(error) } })); }
   }
 
-  private async readDataset(dataset: Dataset, date: string, page: number, pageSize: number) {
+  private async readDataset(dataset: DatasetQuery, date: string, page: number, pageSize: number) {
     const params = new URLSearchParams();
     if (dataset.paginated) {
       params.set('page', String(page));
@@ -115,34 +117,48 @@ export class WorkspaceComponent implements OnInit {
     };
   }
 
+  private async readAllPages(dataset: DatasetQuery, date: string) {
+    const first = await this.readDataset(dataset, date, 0, 50);
+    const rows = [...first.rows];
+    for (let page = 1; page < first.totalPages; page++) {
+      if (this.destroyed) return null;
+      const next = await this.readDataset(dataset, date, page, 50);
+      if (next.count !== first.count || next.totalRealisedPnl !== first.totalRealisedPnl) {
+        throw new Error('History changed during export. Download again.');
+      }
+      rows.push(...next.rows);
+    }
+    if (rows.length !== first.count) throw new Error('History changed during export. Download again.');
+    return { rows, totalRealisedPnl: first.totalRealisedPnl };
+  }
+
   async downloadPdf() {
-    const { pdfTitle, datasets } = this.definition();
+    const { pdfTitle, datasets, pdfSetupSummary } = this.definition();
     if (!pdfTitle || this.downloadingPdf()) return;
     const date = this.tradingDate();
     this.downloadingPdf.set(true);
     this.pdfError.set('');
     try {
       const { createHistoryPdf } = await import('../core/history-pdf');
-      const sections = [];
+      const sections: HistoryReportSection[] = [];
       for (const dataset of datasets) {
-        const first = await this.readDataset(dataset, date, 0, 50);
-        if (dataset.showRealisedPnlTotal && first.totalRealisedPnl === undefined) {
+        const data = await this.readAllPages(dataset, date);
+        if (!data || this.destroyed) return;
+        if (dataset.showRealisedPnlTotal && data.totalRealisedPnl === undefined) {
           throw new Error('The backend did not return the total realised P&L.');
         }
-        const rows = [...first.rows];
-        for (let page = 1; page < first.totalPages; page++) {
-          if (this.destroyed) return;
-          const next = await this.readDataset(dataset, date, page, 50);
-          if (next.count !== first.count || next.totalRealisedPnl !== first.totalRealisedPnl) {
-            throw new Error('History changed during export. Download again.');
-          }
-          rows.push(...next.rows);
-        }
-        if (rows.length !== first.count) throw new Error('History changed during export. Download again.');
         sections.push({
-          title: dataset.title, columns: dataset.pdfColumns ?? dataset.columns, rows,
-          totalRealisedPnl: dataset.showRealisedPnlTotal ? first.totalRealisedPnl : undefined,
+          title: dataset.title, columns: dataset.pdfColumns ?? dataset.columns, rows: data.rows,
+          totalRealisedPnl: dataset.showRealisedPnlTotal ? data.totalRealisedPnl : undefined,
         });
+      }
+      if (pdfSetupSummary) {
+        const orderHistory = await this.readAllPages({ endpoint: 'execution/orders/history/page?days=7', paginated: true }, date);
+        if (!orderHistory || this.destroyed) return;
+        const { breakoutSummary } = await import('../core/scanner-report');
+        const setups = sections.find(section => section.columns.some(column => column.key === 'evaluationType'));
+        const verification = sections.find(section => section.columns.some(column => column.format === 'verification'));
+        sections.unshift(breakoutSummary(setups?.rows ?? [], verification?.rows ?? [], orderHistory.rows));
       }
       if (!this.destroyed) {
         const filename = pdfTitle.toLowerCase().replaceAll(' ', '-');

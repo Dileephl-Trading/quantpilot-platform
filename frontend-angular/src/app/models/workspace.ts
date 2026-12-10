@@ -21,4 +21,12 @@ export interface Task {
   load?: boolean;
   rowKey?: string;
 }
-export interface Workspace { title: string; pdfTitle?: string; refreshMs?: number; tradingDates?: boolean; datasets: Dataset[]; tasks?: Task[]; }
+export interface Workspace {
+  title: string;
+  pdfTitle?: string;
+  pdfSetupSummary?: boolean;
+  refreshMs?: number;
+  tradingDates?: boolean;
+  datasets: Dataset[];
+  tasks?: Task[];
+}

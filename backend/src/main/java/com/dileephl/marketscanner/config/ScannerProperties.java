@@ -13,60 +13,107 @@ import java.util.Set;
 /** Configurable strategy and symbol-group settings. */
 @ConfigurationProperties(prefix = "scanner.strategy")
 public class ScannerProperties {
-    private boolean enabled = true;
-    private CandleInterval candleInterval = CandleInterval.FIVE_MINUTE;
-    private int openingRangeCandles = 6;
-    private int volumeLookback = 5;
-    private BigDecimal volumeMultiplier = new BigDecimal("1.50");
-    private int minimumCandles = 12;
+    private volatile Settings settings =
+            new Settings(true, CandleInterval.FIVE_MINUTE, 6, 5, new BigDecimal("1.50"), 12);
     private Map<String, Set<String>> groups = new LinkedHashMap<>();
 
-    public int getOpeningRangeCandles() {
-        return openingRangeCandles;
+    public Settings settings() {
+        return settings;
+    }
+
+    public void apply(Settings updated) {
+        updated.validate();
+        settings = updated;
     }
 
     public boolean isEnabled() {
-        return enabled;
+        return settings.enabled();
     }
 
     public void setEnabled(boolean value) {
-        enabled = value;
+        settings =
+                new Settings(
+                        value,
+                        settings.candleInterval(),
+                        settings.openingRangeCandles(),
+                        settings.volumeLookback(),
+                        settings.volumeMultiplier(),
+                        settings.minimumCandles());
     }
 
     public CandleInterval getCandleInterval() {
-        return candleInterval;
+        return settings.candleInterval();
     }
 
     public void setCandleInterval(CandleInterval value) {
-        candleInterval = value == null ? CandleInterval.FIVE_MINUTE : value;
+        settings =
+                new Settings(
+                        settings.enabled(),
+                        value == null ? CandleInterval.FIVE_MINUTE : value,
+                        settings.openingRangeCandles(),
+                        settings.volumeLookback(),
+                        settings.volumeMultiplier(),
+                        settings.minimumCandles());
+    }
+
+    public int getOpeningRangeCandles() {
+        return settings.openingRangeCandles();
     }
 
     public void setOpeningRangeCandles(int value) {
-        openingRangeCandles = value;
+        settings =
+                new Settings(
+                        settings.enabled(),
+                        settings.candleInterval(),
+                        value,
+                        settings.volumeLookback(),
+                        settings.volumeMultiplier(),
+                        settings.minimumCandles());
     }
 
     public int getVolumeLookback() {
-        return volumeLookback;
+        return settings.volumeLookback();
     }
 
     public void setVolumeLookback(int value) {
-        volumeLookback = value;
+        settings =
+                new Settings(
+                        settings.enabled(),
+                        settings.candleInterval(),
+                        settings.openingRangeCandles(),
+                        value,
+                        settings.volumeMultiplier(),
+                        settings.minimumCandles());
     }
 
     public BigDecimal getVolumeMultiplier() {
-        return volumeMultiplier;
+        return settings.volumeMultiplier();
     }
 
     public void setVolumeMultiplier(BigDecimal value) {
-        volumeMultiplier = value;
+        settings =
+                new Settings(
+                        settings.enabled(),
+                        settings.candleInterval(),
+                        settings.openingRangeCandles(),
+                        settings.volumeLookback(),
+                        value,
+                        settings.minimumCandles());
     }
 
     public int getMinimumCandles() {
-        return minimumCandles;
+        return settings.minimumCandles();
     }
 
     public void setMinimumCandles(int value) {
-        minimumCandles = value;
+        settings =
+                new Settings(
+                        settings.enabled(),
+                        settings.candleInterval(),
+                        settings.openingRangeCandles(),
+                        settings.volumeLookback(),
+                        settings.volumeMultiplier(),
+                        value);
     }
 
     public Map<String, Set<String>> getGroups() {
@@ -78,13 +125,26 @@ public class ScannerProperties {
     }
 
     public void validate() {
-        if (openingRangeCandles < 1
-                || volumeLookback < 1
-                || minimumCandles < openingRangeCandles + volumeLookback + 1
-                || volumeMultiplier == null
-                || volumeMultiplier.signum() <= 0) {
-            throw new IllegalArgumentException("Invalid scanner strategy configuration");
-        }
+        settings.validate();
         groups.replaceAll((name, symbols) -> symbols == null ? new LinkedHashSet<>() : symbols);
+    }
+
+    public record Settings(
+            boolean enabled,
+            CandleInterval candleInterval,
+            int openingRangeCandles,
+            int volumeLookback,
+            BigDecimal volumeMultiplier,
+            int minimumCandles) {
+        public void validate() {
+            if (candleInterval == null
+                    || openingRangeCandles < 1
+                    || volumeLookback < 1
+                    || minimumCandles < (long) openingRangeCandles + volumeLookback + 1
+                    || volumeMultiplier == null
+                    || volumeMultiplier.signum() <= 0) {
+                throw new IllegalArgumentException("Invalid scanner strategy configuration");
+            }
+        }
     }
 }
