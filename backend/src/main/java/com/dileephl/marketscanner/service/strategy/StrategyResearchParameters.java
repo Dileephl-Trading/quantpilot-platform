@@ -26,7 +26,6 @@ record StrategyResearchParameters(
         BigDecimal costBps) {
 
     static final Duration BAR = Duration.ofMinutes(5);
-    static final Duration ENTRY_LIFETIME = Duration.ofMinutes(2);
     static final int MIN_VOLUME_SESSIONS = 5;
     static final int MAX_VOLUME_SESSIONS = 20;
 

@@ -250,18 +250,27 @@ public class AutomatedExecutionService {
             if (quantity <= 0)
                 throw new IllegalStateException("Calculated automated quantity is zero");
 
+            String orderType = properties.getOrderType();
+            Integer expiryMinutes =
+                    "LIMIT".equals(orderType)
+                            ? Math.toIntExact(
+                                    AutomatedExecutionProperties.ENTRY_LIFETIME.toMinutes())
+                            : null;
             BrokerOrderRequest request =
                     new BrokerOrderRequest(
                             normalizedSymbol,
                             side,
                             quantity,
-                            properties.getOrderType(),
+                            orderType,
                             entry,
                             null,
                             profile.product(),
                             profile.exchange(),
-                            "DAY",
-                            stop);
+                            expiryMinutes == null ? "DAY" : "TTL",
+                            stop,
+                            expiryMinutes);
+            if (expiryMinutes != null)
+                analysis += "\n\nEntry validity: " + expiryMinutes + " minutes at Kite.";
             analysis += "\n\nFinal live risk verification runs inside order admission.";
             BrokerOrderResponse response = execution.place(signalKey, request);
             if (response.status() == BrokerOrderStatus.REJECTED) {

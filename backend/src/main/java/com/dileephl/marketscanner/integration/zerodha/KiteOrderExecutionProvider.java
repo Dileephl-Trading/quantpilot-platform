@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -503,7 +504,11 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         add(fields, "order_type", defaultValue(request.orderType(), "LIMIT"));
         add(fields, "quantity", Long.toString(request.quantity()));
         add(fields, "product", defaultValue(request.product(), "MIS"));
-        add(fields, "validity", defaultValue(request.validity(), "DAY"));
+        String validity = defaultValue(request.validity(), "DAY").toUpperCase(Locale.ROOT);
+        add(fields, "validity", validity);
+        if ("TTL".equals(validity)) {
+            add(fields, "validity_ttl", request.validityTtlMinutes().toString());
+        }
         String orderType = defaultValue(request.orderType(), "LIMIT").toUpperCase();
         if (("LIMIT".equals(orderType) || "SL".equals(orderType)) && request.price() != null) {
             add(fields, "price", request.price().toPlainString());
@@ -575,6 +580,12 @@ public class KiteOrderExecutionProvider implements OrderExecutionProvider {
         String orderType = r.orderType() == null ? "" : r.orderType().trim().toUpperCase();
         if (!List.of("MARKET", "LIMIT", "SL", "SL-M").contains(orderType))
             throw new IllegalArgumentException("Unsupported order type");
+        boolean usesTtl = "TTL".equalsIgnoreCase(defaultValue(r.validity(), "DAY"));
+        Integer validityMinutes = r.validityTtlMinutes();
+        if (usesTtl && (validityMinutes == null || validityMinutes <= 0))
+            throw new IllegalArgumentException("TTL orders require a positive validity in minutes");
+        if (!usesTtl && validityMinutes != null)
+            throw new IllegalArgumentException("Validity in minutes requires TTL");
         if (("LIMIT".equals(orderType) || "SL".equals(orderType))
                 && (r.price() == null || r.price().signum() <= 0)) {
             throw new IllegalArgumentException("A positive price is required for this order type");
