@@ -43,6 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -69,6 +70,9 @@ public class BrokerOrderExecutionService {
     private static final List<String> UNRESOLVED =
             List.of("PENDING", "OPEN", "PARTIALLY_FILLED", UNKNOWN);
     private static final ZoneId INDIA = ZoneId.of("Asia/Kolkata");
+    private static final String ENTRY_EXPIRY_CANCEL_REQUEST =
+            "AUTOMATED_ENTRY_EXPIRY_CANCEL_REQUEST";
+    private static final Duration ENTRY_CANCEL_RETRY_DELAY = Duration.ofSeconds(30);
 
     private final BrokerSubmissionStore submissions;
     private final TransactionTemplate reconciliationTransaction;
@@ -676,12 +680,52 @@ public class BrokerOrderExecutionService {
                         error);
             }
         }
+        expireDayEntries(candidates, observed);
         try {
             recoverPriorSessionProtection(candidates, snapshot);
         } catch (RuntimeException error) {
             LOG.warn("Unable to verify prior-session exit protection with Kite", error);
         }
         return List.copyOf(observed.values());
+    }
+
+    private void expireDayEntries(
+            List<ExecutionRequestEntity> candidates, Map<String, BrokerOrderResponse> observed) {
+        OffsetDateTime now = OffsetDateTime.now(INDIA);
+        if (!marketSessions.isOpen(now) || marketSessions.isCancelPendingDue(now)) return;
+        OffsetDateTime expiry = now.minus(AutomatedExecutionProperties.ENTRY_LIFETIME);
+        OffsetDateTime retryCutoff = now.minus(ENTRY_CANCEL_RETRY_DELAY);
+
+        for (ExecutionRequestEntity entry : candidates) {
+            if (!entry.automatedEntry()
+                    || !"DAY".equalsIgnoreCase(entry.validity())
+                    || entry.createdAt().isAfter(expiry)) continue;
+            BrokerOrderResponse order = observed.get(entry.orderId());
+            if (order == null
+                    || (order.status() != BrokerOrderStatus.OPEN
+                            && order.status() != BrokerOrderStatus.PARTIALLY_FILLED)
+                    || order.quantity() <= order.filledQuantity()) continue;
+
+            try {
+                if (audit.hasRecentEvent(
+                        ENTRY_EXPIRY_CANCEL_REQUEST, "BROKER_ORDER", order.orderId(), retryCutoff))
+                    continue;
+                audit.record(
+                        ENTRY_EXPIRY_CANCEL_REQUEST,
+                        "BROKER_ORDER",
+                        order.orderId(),
+                        "Automated entry expired. Remaining quantity="
+                                + (order.quantity() - order.filledQuantity()));
+                // Reconcile the final status and any late fills from the next Kite snapshot.
+                provider.cancel(order.orderId());
+            } catch (RuntimeException error) {
+                audit.record(
+                        "AUTOMATED_ENTRY_EXPIRY_CANCEL_FAILED",
+                        "BROKER_ORDER",
+                        order.orderId(),
+                        error.getMessage());
+            }
+        }
     }
 
     @Transactional(readOnly = true)

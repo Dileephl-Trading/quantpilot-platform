@@ -1,5 +1,6 @@
 package com.dileephl.marketscanner.service.strategy;
 
+import com.dileephl.marketscanner.config.AutomatedExecutionProperties;
 import com.dileephl.marketscanner.model.OrderSide;
 import com.dileephl.marketscanner.service.SignalEngine.Candle;
 import com.dileephl.marketscanner.service.strategy.StrategySignals.Candidate;
@@ -51,7 +52,7 @@ final class StrategyBook {
                                 .atTime(settings.cancelPending())
                                 .atZone(settings.zone())
                                 .toOffsetDateTime()
-                        : availableAt.plus(StrategyResearchParameters.ENTRY_LIFETIME);
+                        : availableAt.plus(AutomatedExecutionProperties.ENTRY_LIFETIME);
         pending.put(candidate.symbol(), new QueuedEntry(candidate, availableAt, expiry));
     }
 

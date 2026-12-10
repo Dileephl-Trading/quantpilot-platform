@@ -31,6 +31,13 @@ public class AuditTrailService {
     }
 
     @Transactional(readOnly = true)
+    public boolean hasRecentEvent(
+            String eventType, String aggregateType, String aggregateId, OffsetDateTime cutoff) {
+        return events.existsByEventTypeAndAggregateTypeAndAggregateIdAndOccurredAtAfter(
+                eventType, aggregateType, aggregateId, cutoff);
+    }
+
+    @Transactional(readOnly = true)
     public List<AuditEventView> recent(int limit) {
         int safeLimit = Math.clamp(limit, 1, 200);
         return events.findByOccurredAtGreaterThanEqualOrderByOccurredAtDesc(

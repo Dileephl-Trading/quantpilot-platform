@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -58,6 +59,152 @@ class BrokerSubmissionRecoveryTest {
 
     private final AuditTrailService audit = mock(AuditTrailService.class);
     private final SafetyService safety = mock(SafetyService.class);
+    private final MarketSessionService marketSessions = mock(MarketSessionService.class);
+
+    @Test
+    void expiresAnOlderDayEntryAndProtectsAFillThatArrivesDuringCancellation() {
+        var created = OffsetDateTime.now().minusMinutes(15);
+        var open = mphasisOrder("entry", BrokerOrderStatus.OPEN, 0, created);
+        var entry =
+                ExecutionRequestEntity.from(
+                        "AUTO-KITE-MPHASIS-" + created + "-WATCH_LONG",
+                        mphasisRequest("DAY"),
+                        open);
+        var partial = mphasisOrder("entry", BrokerOrderStatus.CANCELLED, 1, OffsetDateTime.now());
+        when(marketSessions.isOpen(any())).thenReturn(true);
+        when(requests.findByStatusIn(any())).thenReturn(List.of(entry));
+        when(requests.findByOrderId(entry.orderId())).thenReturn(Optional.of(entry));
+        when(kite.orderBookSnapshot()).thenReturn(snapshot(open), snapshot(partial));
+        when(submissions.confirm(anyString(), any())).thenAnswer(call -> call.getArgument(1));
+        when(kite.place(any(), anyString()))
+                .thenReturn(
+                        new BrokerOrderResponse(
+                                "stop",
+                                "MPHASIS",
+                                OrderSide.SELL,
+                                1,
+                                0,
+                                null,
+                                BrokerOrderStatus.PENDING,
+                                "",
+                                OffsetDateTime.now()),
+                        new BrokerOrderResponse(
+                                "target",
+                                "MPHASIS",
+                                OrderSide.SELL,
+                                1,
+                                0,
+                                null,
+                                BrokerOrderStatus.PENDING,
+                                "",
+                                OffsetDateTime.now()));
+
+        var service = service();
+        assertEquals(List.of(open), service.reconcileTrackedOrders());
+        verify(kite).cancel("entry");
+        assertEquals("OPEN", entry.status());
+
+        service.reconcileTrackedOrders();
+        assertEquals("CANCELLED", entry.status());
+        assertEquals(1, entry.filledQuantity());
+        var protectedQuantity = ArgumentCaptor.forClass(BrokerOrderRequest.class);
+        verify(kite, times(2)).place(protectedQuantity.capture(), anyString());
+        assertEquals(
+                List.of("SL-M", "LIMIT"),
+                protectedQuantity.getAllValues().stream()
+                        .map(BrokerOrderRequest::orderType)
+                        .toList());
+        assertTrue(
+                protectedQuantity.getAllValues().stream().allMatch(order -> order.quantity() == 1));
+        verify(kite).cancel("entry");
+    }
+
+    @Test
+    void skipsManualOrdersNativeExpiryAndRecentCancellationRequests() {
+        var created = OffsetDateTime.now().minusMinutes(15);
+        var fresh = OffsetDateTime.now().minusSeconds(10);
+        var manual = mphasisOrder("manual", BrokerOrderStatus.OPEN, 0, created);
+        var ttl = mphasisOrder("ttl", BrokerOrderStatus.OPEN, 0, created);
+        var recentlyCancelled = mphasisOrder("recent", BrokerOrderStatus.OPEN, 0, created);
+        var young = mphasisOrder("young", BrokerOrderStatus.OPEN, 0, fresh);
+        var cancelPending = mphasisOrder("pending", BrokerOrderStatus.UNKNOWN, 0, created);
+        var entries =
+                List.of(
+                        ExecutionRequestEntity.from("manual-order", mphasisRequest("DAY"), manual),
+                        ExecutionRequestEntity.from(
+                                "AUTO-ttl-WATCH_LONG", mphasisRequest("TTL"), ttl),
+                        ExecutionRequestEntity.from(
+                                "AUTO-recent-WATCH_LONG", mphasisRequest("DAY"), recentlyCancelled),
+                        ExecutionRequestEntity.from(
+                                "AUTO-young-WATCH_LONG", mphasisRequest("DAY"), young),
+                        ExecutionRequestEntity.from(
+                                "AUTO-pending-WATCH_LONG", mphasisRequest("DAY"), cancelPending));
+        when(marketSessions.isOpen(any())).thenReturn(true);
+        when(requests.findByStatusIn(any())).thenReturn(entries);
+        entries.forEach(
+                entry ->
+                        when(requests.findByOrderId(entry.orderId()))
+                                .thenReturn(Optional.of(entry)));
+        when(kite.orderBookSnapshot())
+                .thenReturn(
+                        new KiteOrderExecutionProvider.OrderBookSnapshot(
+                                Map.of(
+                                        "manual",
+                                        manual,
+                                        "ttl",
+                                        ttl,
+                                        "recent",
+                                        recentlyCancelled,
+                                        "young",
+                                        young,
+                                        "pending",
+                                        cancelPending),
+                                Map.of()));
+        when(audit.hasRecentEvent(
+                        eq("AUTOMATED_ENTRY_EXPIRY_CANCEL_REQUEST"),
+                        eq("BROKER_ORDER"),
+                        eq("recent"),
+                        any()))
+                .thenReturn(true);
+
+        service().reconcileTrackedOrders();
+
+        verify(kite, never()).cancel(anyString());
+    }
+
+    private BrokerOrderRequest mphasisRequest(String validity) {
+        return new BrokerOrderRequest(
+                "MPHASIS",
+                OrderSide.BUY,
+                3,
+                "LIMIT",
+                new BigDecimal("2505.20"),
+                null,
+                "MIS",
+                "NSE",
+                validity,
+                new BigDecimal("2497"),
+                "TTL".equals(validity) ? 2 : null);
+    }
+
+    private BrokerOrderResponse mphasisOrder(
+            String id, BrokerOrderStatus status, long filled, OffsetDateTime at) {
+        return new BrokerOrderResponse(
+                id,
+                "MPHASIS",
+                OrderSide.BUY,
+                3,
+                filled,
+                filled > 0 ? new BigDecimal("2505.20") : null,
+                status,
+                "",
+                at);
+    }
+
+    private KiteOrderExecutionProvider.OrderBookSnapshot snapshot(BrokerOrderResponse order) {
+        return new KiteOrderExecutionProvider.OrderBookSnapshot(
+                Map.of(order.orderId(), order), Map.of());
+    }
 
     @Test
     void recoversTimedOutStopEvenWhenFirstLookupMissesAndServiceRestarts() {
@@ -742,6 +889,6 @@ class BrokerSubmissionRecoveryTest {
                 mock(ExecutionTradeRepository.class),
                 submissions,
                 transactionManager(),
-                mock(MarketSessionService.class));
+                marketSessions);
     }
 }

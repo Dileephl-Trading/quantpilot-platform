@@ -3,11 +3,14 @@ package com.dileephl.marketscanner.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
 
 /** Explicit, fail-closed controls for signal-to-order automation. */
 @ConfigurationProperties(prefix = "scanner.execution")
 public class AutomatedExecutionProperties {
+    public static final Duration ENTRY_LIFETIME = Duration.ofMinutes(2);
+
     private boolean enabled;
     private long statusPollMs = 5000;
     private int maxSignalAgeSeconds = 60;

@@ -9,12 +9,14 @@ import com.dileephl.marketscanner.dto.StrategyResearchView.Request;
 import com.dileephl.marketscanner.model.OrderSide;
 import com.dileephl.marketscanner.model.TradingMode;
 import com.dileephl.marketscanner.model.TradingProfile;
+import com.dileephl.marketscanner.service.SignalEngine;
 import com.dileephl.marketscanner.service.SignalEngine.Candle;
 import com.dileephl.marketscanner.service.strategy.StrategySignals.Candidate;
 
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -24,6 +26,30 @@ import java.util.Map;
 
 class StrategyResearchTest {
     private static final OffsetDateTime OPEN = OffsetDateTime.parse("2026-12-07T09:15:00+05:30");
+
+    @Test
+    void restoresAnAwaitingRetestAndKeepsAnEarlierConfirmationConsumed() {
+        var settings = settings().scanner();
+        var scanner = new SignalEngine(settings);
+        var history = opening();
+        var interval = Duration.ofMinutes(5);
+        history.add(bar(5, "100.1", "101.2", "99.8", "101.1", 300));
+        var restored = new OpeningRangeRetest();
+        restored.restore("SBIN", history, OPEN, interval, settings, scanner);
+
+        history.add(bar(6, "101", "101.2", "100.10", "100.90", 100));
+        var confirmed =
+                restored.evaluate(history, scanner.evaluate("SBIN", history), OPEN, 2, interval);
+        assertThat(confirmed.stage()).isEqualTo(OpeningRangeRetest.Stage.CONFIRMED);
+        assertThat(confirmed.setup().breakoutCandle()).isEqualTo(OPEN.plusMinutes(25));
+
+        var restarted = new OpeningRangeRetest();
+        restarted.restore("SBIN", history, OPEN, interval, settings, scanner);
+        history.add(bar(7, "101", "101.2", "100.10", "100.90", 650));
+        var alreadyConfirmed =
+                restarted.evaluate(history, scanner.evaluate("SBIN", history), OPEN, 2, interval);
+        assertThat(alreadyConfirmed.stage()).isEqualTo(OpeningRangeRetest.Stage.ALREADY_CONFIRMED);
+    }
 
     @Test
     void distinguishesFreshContinuationAndConfirmedRetestFromAnAlreadyExtendedSignal() {

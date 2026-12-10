@@ -1,6 +1,8 @@
 package com.dileephl.marketscanner.service.strategy;
 
+import com.dileephl.marketscanner.config.ScannerProperties;
 import com.dileephl.marketscanner.model.OrderSide;
+import com.dileephl.marketscanner.service.SignalEngine;
 import com.dileephl.marketscanner.service.SignalEngine.Candle;
 import com.dileephl.marketscanner.service.SignalEngine.SignalType;
 import com.dileephl.marketscanner.service.SignalEngine.TradeSignal;
@@ -9,6 +11,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +27,29 @@ public final class OpeningRangeRetest {
 
     public void reset() {
         setups.clear();
+    }
+
+    /** Rebuilds setup state from completed bars without publishing their decisions. */
+    public void restore(
+            String symbol,
+            List<Candle> history,
+            OffsetDateTime sessionOpen,
+            Duration interval,
+            ScannerProperties properties,
+            SignalEngine scanner) {
+        setups.remove(symbol);
+        if (!properties.isEnabled()) return;
+        int first = Math.max(properties.getMinimumCandles(), history.size() - RETEST_BARS);
+        for (int end = first; end <= history.size(); end++) {
+            List<Candle> completed = history.subList(0, end);
+            if (completed.stream().noneMatch(candle -> candle.volume() > 0)) continue;
+            evaluate(
+                    completed,
+                    scanner.evaluate(symbol, completed),
+                    sessionOpen,
+                    properties.getOpeningRangeCandles(),
+                    interval);
+        }
     }
 
     public Evaluation evaluate(
@@ -49,14 +75,14 @@ public final class OpeningRangeRetest {
         OrderSide cross = freshCross(previous, candle, signal);
         Setup setup = setups.get(symbol);
         if (setup != null && setup.lastCandle().isEqual(candle.timestamp())) {
-            return new Evaluation(Stage.NONE, null, null, range);
+            return new Evaluation(Stage.NO_FRESH_BREAKOUT, null, null, range);
         }
         if (setup != null && setup.lastCandle().isEqual(previous.timestamp())) {
             return update(symbol, setup, candle, signal, cross, range, interval);
         }
         setups.remove(symbol);
         if (cross == null || cross != signalSide(signal)) {
-            return new Evaluation(Stage.NONE, null, cross, range);
+            return new Evaluation(Stage.NO_FRESH_BREAKOUT, null, cross, range);
         }
 
         BigDecimal level = rangeLevel(cross, signal);
@@ -74,10 +100,15 @@ public final class OpeningRangeRetest {
             OrderSide cross,
             BigDecimal range,
             Duration interval) {
-        if (candle.timestamp()
-                .isAfter(setup.breakoutCandle().plus(interval.multipliedBy(RETEST_BARS)))) {
+        OffsetDateTime lastRetestCandle =
+                setup.breakoutCandle().plus(interval.multipliedBy(RETEST_BARS));
+        if (candle.timestamp().isAfter(lastRetestCandle)) {
             setups.remove(symbol);
-            return new Evaluation(Stage.EXPIRED, setup, cross, range);
+            return new Evaluation(
+                    setup.confirmed() ? Stage.ALREADY_CONFIRMED : Stage.EXPIRED,
+                    setup,
+                    cross,
+                    range);
         }
 
         boolean longSetup = setup.side() == OrderSide.BUY;
@@ -93,16 +124,18 @@ public final class OpeningRangeRetest {
                     range);
         }
 
-        BigDecimal pullback = longSetup ? candle.low() : candle.high();
         boolean confirmed =
-                !setup.confirmed()
-                        && within(pullback, setup.level(), range.multiply(RETEST_TOLERANCE))
-                        && outside(candle.close(), signal.vwap(), setup.side())
-                        && goodClose(candle, setup.side())
-                        && within(candle.close(), setup.level(), range.multiply(MAX_EXTENSION));
+                !setup.confirmed() && priceChecks(setup, candle, signal.vwap(), range).passed();
         Setup next = setup.advance(candle, extreme, confirmed || setup.confirmed());
+        if (!next.confirmed() && candle.timestamp().isEqual(lastRetestCandle)) {
+            setups.remove(symbol);
+            return new Evaluation(Stage.EXPIRED, next, cross, range);
+        }
         setups.put(symbol, next);
-        Stage stage = confirmed ? Stage.CONFIRMED : next.confirmed() ? Stage.NONE : Stage.WAITING;
+        Stage stage =
+                confirmed
+                        ? Stage.CONFIRMED
+                        : next.confirmed() ? Stage.ALREADY_CONFIRMED : Stage.WAITING;
         return new Evaluation(stage, next, cross, range);
     }
 
@@ -173,10 +206,34 @@ public final class OpeningRangeRetest {
         return price.subtract(level).abs().compareTo(maxDistance) <= 0;
     }
 
+    private static RetestPriceChecks priceChecks(
+            Setup setup, Candle candle, BigDecimal vwap, BigDecimal recentRange) {
+        boolean isLong = setup.side() == OrderSide.BUY;
+        BigDecimal pullback = isLong ? candle.low() : candle.high();
+        BigDecimal tolerance = recentRange.multiply(RETEST_TOLERANCE);
+        BigDecimal extension = recentRange.multiply(MAX_EXTENSION);
+        return new RetestPriceChecks(
+                within(pullback, setup.level(), tolerance),
+                outside(candle.close(), vwap, setup.side()),
+                goodClose(candle, setup.side()),
+                within(candle.close(), setup.level(), extension));
+    }
+
+    private record RetestPriceChecks(
+            boolean revisitedLevel,
+            boolean alignedWithVwap,
+            boolean strongClose,
+            boolean withinExtension) {
+        boolean passed() {
+            return revisitedLevel && alignedWithVwap && strongClose && withinExtension;
+        }
+    }
+
     public enum Stage {
-        NONE,
+        NO_FRESH_BREAKOUT,
         WAITING,
         CONFIRMED,
+        ALREADY_CONFIRMED,
         EXPIRED,
         INVALIDATED,
         INCOMPLETE_DATA
@@ -192,9 +249,81 @@ public final class OpeningRangeRetest {
             return stage == Stage.CONFIRMED && outside(price, setup.level(), setup.side());
         }
 
+        public List<String> failedPriceChecks(Candle candle, BigDecimal vwap) {
+            RetestPriceChecks checks = priceChecks(setup, candle, vwap, recentRange);
+            boolean isLong = setup.side() == OrderSide.BUY;
+            List<String> failures = new ArrayList<>();
+            if (!checks.revisitedLevel()) {
+                BigDecimal pullback = isLong ? candle.low() : candle.high();
+                failures.add(
+                        "Candle %s %s missed breakout level %s by %s. Maximum distance %s."
+                                .formatted(
+                                        isLong ? "low" : "high",
+                                        pullback.toPlainString(),
+                                        setup.level().toPlainString(),
+                                        pullback.subtract(setup.level())
+                                                .abs()
+                                                .stripTrailingZeros()
+                                                .toPlainString(),
+                                        recentRange
+                                                .multiply(RETEST_TOLERANCE)
+                                                .stripTrailingZeros()
+                                                .toPlainString()));
+            }
+            if (!checks.alignedWithVwap()) {
+                failures.add(
+                        "Close %s must be %s VWAP %s."
+                                .formatted(
+                                        candle.close().toPlainString(),
+                                        isLong ? "above" : "below",
+                                        vwap.toPlainString()));
+            }
+            if (!checks.strongClose()) {
+                BigDecimal width = candle.high().subtract(candle.low());
+                BigDecimal offset = width.multiply(CLOSE_STRENGTH);
+                BigDecimal threshold =
+                        isLong ? candle.low().add(offset) : candle.high().subtract(offset);
+                failures.add(
+                        width.signum() <= 0
+                                ? "Retest candle high and low were equal at "
+                                        + candle.high().toPlainString()
+                                        + "."
+                                : "Close %s needed to be at or %s %s for a strong retest close."
+                                        .formatted(
+                                                candle.close().toPlainString(),
+                                                isLong ? "above" : "below",
+                                                threshold.stripTrailingZeros().toPlainString()));
+            }
+            if (!checks.withinExtension()) {
+                failures.add(
+                        "Close %s was too far from breakout level %s. Distance %s, maximum %s."
+                                .formatted(
+                                        candle.close().toPlainString(),
+                                        setup.level().toPlainString(),
+                                        candle.close()
+                                                .subtract(setup.level())
+                                                .abs()
+                                                .stripTrailingZeros()
+                                                .toPlainString(),
+                                        maximumExtension().stripTrailingZeros().toPlainString()));
+            }
+            return failures;
+        }
+
         public TradeSignal confirmedSignal(TradeSignal signal) {
             if (stage != Stage.CONFIRMED)
                 throw new IllegalStateException("Retest is not confirmed");
+            return signalForSetup(
+                    signal,
+                    List.of(
+                            "Fresh, volume-confirmed breakout at " + setup.breakoutCandle(),
+                            "Retest held the opening-range level at "
+                                    + setup.level().toPlainString(),
+                            "Confirmation candle closed away from the level and stayed aligned with"
+                                    + " VWAP"));
+        }
+
+        public TradeSignal signalForSetup(TradeSignal signal, List<String> reasons) {
             return new TradeSignal(
                     signal.symbol(),
                     setup.side() == OrderSide.BUY ? SignalType.WATCH_LONG : SignalType.WATCH_SHORT,
@@ -205,12 +334,7 @@ public final class OpeningRangeRetest {
                     signal.averageVolume(),
                     signal.volumeThreshold(),
                     setup.level(),
-                    List.of(
-                            "Fresh, volume-confirmed breakout at " + setup.breakoutCandle(),
-                            "Retest held the opening-range level at "
-                                    + setup.level().toPlainString(),
-                            "Confirmation candle closed away from the level and stayed aligned with"
-                                    + " VWAP"));
+                    reasons);
         }
     }
 

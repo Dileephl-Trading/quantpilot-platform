@@ -24,6 +24,7 @@ public final class BrokerOrderFingerprint {
                         String.valueOf(request.exchange()),
                         String.valueOf(request.validity()),
                         String.valueOf(request.stopPrice()));
+        if (request.validityTtlMinutes() != null) value += "|" + request.validityTtlMinutes();
         try {
             byte[] digest =
                     MessageDigest.getInstance("SHA-256")

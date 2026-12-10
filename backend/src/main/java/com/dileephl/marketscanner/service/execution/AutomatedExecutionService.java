@@ -223,6 +223,13 @@ public class AutomatedExecutionService {
                             stop,
                             instrument.getTickSize(),
                             side == OrderSide.BUY ? RoundingMode.DOWN : RoundingMode.UP);
+            analysis +=
+                    "\n\nOrder prices after exchange rounding\n"
+                            + "Entry %s · Stop %s · Tick size %s"
+                                    .formatted(
+                                            entry.toPlainString(),
+                                            stop.toPlainString(),
+                                            decimal(instrument.getTickSize()));
             if ((side == OrderSide.BUY && stop.compareTo(entry) >= 0)
                     || (side == OrderSide.SELL && stop.compareTo(entry) <= 0)) {
                 throw new IllegalStateException(
@@ -250,18 +257,27 @@ public class AutomatedExecutionService {
             if (quantity <= 0)
                 throw new IllegalStateException("Calculated automated quantity is zero");
 
+            String orderType = properties.getOrderType();
+            Integer expiryMinutes =
+                    "LIMIT".equals(orderType)
+                            ? Math.toIntExact(
+                                    AutomatedExecutionProperties.ENTRY_LIFETIME.toMinutes())
+                            : null;
             BrokerOrderRequest request =
                     new BrokerOrderRequest(
                             normalizedSymbol,
                             side,
                             quantity,
-                            properties.getOrderType(),
+                            orderType,
                             entry,
                             null,
                             profile.product(),
                             profile.exchange(),
-                            "DAY",
-                            stop);
+                            expiryMinutes == null ? "DAY" : "TTL",
+                            stop,
+                            expiryMinutes);
+            if (expiryMinutes != null)
+                analysis += "\n\nEntry validity: " + expiryMinutes + " minutes at Kite.";
             analysis += "\n\nFinal live risk verification runs inside order admission.";
             BrokerOrderResponse response = execution.place(signalKey, request);
             if (response.status() == BrokerOrderStatus.REJECTED) {
@@ -272,7 +288,9 @@ public class AutomatedExecutionService {
                         candle,
                         signal,
                         "ORDER_REJECTED",
-                        analysis + "\n\nReason: " + safe(response.message()),
+                        analysis
+                                + "\n\nDecision: ORDER_REJECTED\nReason: "
+                                + safe(response.message()),
                         null);
                 return;
             }

@@ -238,6 +238,14 @@ public class ExecutionRequestEntity {
         return protective;
     }
 
+    public boolean automatedEntry() {
+        return !protective
+                && idempotencyKey != null
+                && idempotencyKey.startsWith("AUTO-")
+                && (idempotencyKey.endsWith("-WATCH_LONG")
+                        || idempotencyKey.endsWith("-WATCH_SHORT"));
+    }
+
     public String exitRole() {
         return exitRole == null ? (protective ? "STOP" : "ENTRY") : exitRole;
     }

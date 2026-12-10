@@ -32,6 +32,7 @@ import com.dileephl.marketscanner.service.SignalEngine.TradeSignal;
 import com.dileephl.marketscanner.service.execution.AutomatedExecutionService;
 import com.dileephl.marketscanner.service.strategy.StrategyPaperService;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
@@ -50,8 +51,139 @@ class LiveRetestTest {
     @CsvSource({"true,true", "false,true", "true,false", "false,false"})
     void sendsOnlyAConfirmedRetestThatStillHoldsAtTheNextTick(
             boolean longSetup, boolean levelStillHolds) {
-        var india = ZoneOffset.ofHoursMinutes(5, 30);
-        var open = LocalDate.now(india).atTime(9, 15).atOffset(india);
+        var open = sessionOpen();
+        var monitor = monitor();
+        var execution = monitor.execution();
+        var verification = monitor.verification();
+        try {
+            var ticks = monitor.start();
+            sendOpeningRange(ticks, open, longSetup);
+            var breakout = open.plusMinutes(25);
+            var retest = open.plusMinutes(30);
+            sendBar(ticks, breakout, longSetup, "100.10", "101.20", "99.80", "101.10", 300);
+            sendBar(ticks, retest, longSetup, "101.10", "101.20", "100.10", "100.90", 100);
+            verifyDecision(verification, breakout, "WAITING_FOR_RETEST", "Breakout level 100");
+            verifyNoInteractions(execution);
+
+            var repeated = open.plusMinutes(35);
+            sendBar(
+                    ticks,
+                    repeated,
+                    longSetup,
+                    levelStillHolds ? "101" : "99.9",
+                    "101.20",
+                    "100.10",
+                    "100.90",
+                    650);
+            if (!levelStillHolds) {
+                verifyDecision(
+                        verification,
+                        retest,
+                        "BLOCKED",
+                        longSetup ? "live price 99.9, stop 100" : "live price 100.1, stop 100");
+                verifyNoInteractions(execution);
+                return;
+            }
+            var signal = ArgumentCaptor.forClass(TradeSignal.class);
+            verify(execution, timeout(1500))
+                    .onConfirmedRetest(
+                            eq("KITE"),
+                            eq(42L),
+                            eq("SBIN"),
+                            argThat(candle -> candle.timestamp().isEqual(retest)),
+                            signal.capture(),
+                            eq(CandleInterval.FIVE_MINUTE));
+            assertThat(signal.getValue().type())
+                    .isEqualTo(longSetup ? SignalType.WATCH_LONG : SignalType.WATCH_SHORT);
+            assertThat(signal.getValue().referencePrice())
+                    .isEqualByComparingTo(longSetup ? "100.90" : "99.10");
+            assertThat(signal.getValue().invalidationReference()).isEqualByComparingTo("100");
+
+            ticks.accept(tick(open.plusMinutes(40), longSetup, "100.90", 10));
+            verifyDecision(
+                    verification,
+                    repeated,
+                    "RETEST_ALREADY_CONFIRMED",
+                    "This breakout already had one confirmed retest");
+            verify(execution).onConfirmedRetest(any(), anyLong(), any(), any(), any(), any());
+        } finally {
+            monitor.live().shutdownExecutionExecutor();
+        }
+    }
+
+    @Test
+    void explainsAContinuationAndAnInvalidatedRetestWithoutSubmitting() {
+        var open = sessionOpen();
+        var monitor = monitor();
+        try {
+            var ticks = monitor.start();
+            sendOpeningRange(ticks, open, true);
+            sendBar(ticks, open.plusMinutes(25), true, "100", "101.2", "99.8", "101.1", 100);
+            var continuation = open.plusMinutes(30);
+            sendBar(ticks, continuation, true, "101.1", "101.6", "101.05", "101.50", 300);
+            sendBar(ticks, open.plusMinutes(35), true, "101.5", "101.5", "99.5", "99.7", 100);
+            verifyDecision(
+                    monitor.verification(),
+                    continuation,
+                    "NO_FRESH_BREAKOUT",
+                    "Reason: The previous candle closed outside the opening range (101.1 vs"
+                            + " 99–100)");
+            verifyDecision(
+                    monitor.verification(),
+                    continuation,
+                    "NO_FRESH_BREAKOUT",
+                    "Candle volume 300 · Baseline 100.00 · Required volume 150.0000");
+
+            var breakout = open.plusMinutes(40);
+            sendBar(ticks, breakout, true, "99.7", "101.25", "99.6", "101.10", 600);
+            var failure = open.plusMinutes(45);
+            sendBar(ticks, failure, true, "101.1", "101.1", "99.55", "99.75", 100);
+            ticks.accept(tick(open.plusMinutes(50), true, "99.7", 10));
+            verifyDecision(
+                    monitor.verification(), breakout, "WAITING_FOR_RETEST", "Breakout level 100");
+            verifyDecision(
+                    monitor.verification(),
+                    failure,
+                    "RETEST_INVALIDATED",
+                    "Close 99.75 had to stay above 100");
+            verifyNoInteractions(monitor.execution());
+        } finally {
+            monitor.live().shutdownExecutionExecutor();
+        }
+    }
+
+    @Test
+    void explainsThePriceCheckThatPreventedRetestConfirmationAtExpiry() {
+        var open = sessionOpen();
+        var monitor = monitor();
+        try {
+            var ticks = monitor.start();
+            sendOpeningRange(ticks, open, true);
+            sendBar(ticks, open.plusMinutes(25), true, "100", "101.2", "99.8", "101.1", 300);
+            for (int minute : List.of(30, 35, 40)) {
+                sendBar(
+                        ticks,
+                        open.plusMinutes(minute),
+                        true,
+                        "101.1",
+                        "101.8",
+                        "101",
+                        "101.7",
+                        100);
+            }
+            ticks.accept(tick(open.plusMinutes(45), true, "101.7", 1));
+            verifyDecision(
+                    monitor.verification(),
+                    open.plusMinutes(40),
+                    "RETEST_EXPIRED",
+                    "Candle low 101 missed breakout level 100 by 1. Maximum distance");
+            verifyNoInteractions(monitor.execution());
+        } finally {
+            monitor.live().shutdownExecutionExecutor();
+        }
+    }
+
+    private Monitor monitor() {
         var feed = mock(LiveMarketDataFeed.class);
         var data = mock(MarketDataProvider.class);
         var watchlist = mock(WatchlistEntryRepository.class);
@@ -87,92 +219,44 @@ class LiveRetestTest {
                         verification,
                         new KiteConnectProperties(),
                         mock(StrategyPaperService.class));
-        try {
-            live.start();
-            ArgumentCaptor<Consumer<LiveMarketTick>> subscription = ArgumentCaptor.captor();
-            verify(feed).start(eq(Set.of(42L)), subscription.capture());
-            var ticks = subscription.getValue();
-            for (int slot = 0; slot < 5; slot++) {
-                sendBar(
-                        ticks,
-                        open.plusMinutes(5L * slot),
-                        longSetup,
-                        "99.40",
-                        "100",
-                        "99",
-                        "99.50",
-                        100);
-            }
-            var breakout = open.plusMinutes(25);
-            var retest = open.plusMinutes(30);
-            sendBar(ticks, breakout, longSetup, "100.10", "101.20", "99.80", "101.10", 300);
-            sendBar(ticks, retest, longSetup, "101.10", "101.20", "100.10", "100.90", 100);
-            verify(verification, timeout(1500))
-                    .record(
-                            eq("KITE"),
-                            eq(42L),
-                            eq("SBIN"),
-                            argThat(candle -> candle.timestamp().isEqual(breakout)),
-                            any(),
-                            eq("WAITING_FOR_RETEST"),
-                            any(),
-                            isNull());
-            verifyNoInteractions(execution);
+        return new Monitor(live, feed, execution, verification);
+    }
 
-            var repeated = open.plusMinutes(35);
+    private OffsetDateTime sessionOpen() {
+        var india = ZoneOffset.ofHoursMinutes(5, 30);
+        return LocalDate.now(india).atTime(9, 15).atOffset(india);
+    }
+
+    private void sendOpeningRange(
+            Consumer<LiveMarketTick> ticks, OffsetDateTime open, boolean longSetup) {
+        for (int slot = 0; slot < 5; slot++) {
             sendBar(
                     ticks,
-                    repeated,
+                    open.plusMinutes(5L * slot),
                     longSetup,
-                    levelStillHolds ? "101" : "99.9",
-                    "101.20",
-                    "100.10",
-                    "100.90",
-                    650);
-            if (!levelStillHolds) {
-                verify(verification, timeout(1500))
-                        .record(
-                                eq("KITE"),
-                                eq(42L),
-                                eq("SBIN"),
-                                argThat(candle -> candle.timestamp().isEqual(retest)),
-                                any(),
-                                eq("BLOCKED"),
-                                contains("Live price had reached the stop level"),
-                                isNull());
-                verifyNoInteractions(execution);
-                return;
-            }
-            var signal = ArgumentCaptor.forClass(TradeSignal.class);
-            verify(execution, timeout(1500))
-                    .onConfirmedRetest(
-                            eq("KITE"),
-                            eq(42L),
-                            eq("SBIN"),
-                            argThat(candle -> candle.timestamp().isEqual(retest)),
-                            signal.capture(),
-                            eq(CandleInterval.FIVE_MINUTE));
-            assertThat(signal.getValue().type())
-                    .isEqualTo(longSetup ? SignalType.WATCH_LONG : SignalType.WATCH_SHORT);
-            assertThat(signal.getValue().referencePrice())
-                    .isEqualByComparingTo(longSetup ? "100.90" : "99.10");
-            assertThat(signal.getValue().invalidationReference()).isEqualByComparingTo("100");
-
-            ticks.accept(tick(open.plusMinutes(40), longSetup, "100.90", 10));
-            verify(verification, timeout(1500))
-                    .record(
-                            eq("KITE"),
-                            eq(42L),
-                            eq("SBIN"),
-                            argThat(candle -> candle.timestamp().isEqual(repeated)),
-                            any(),
-                            eq("BLOCKED"),
-                            any(),
-                            isNull());
-            verify(execution).onConfirmedRetest(any(), anyLong(), any(), any(), any(), any());
-        } finally {
-            live.shutdownExecutionExecutor();
+                    "99.40",
+                    "100",
+                    "99",
+                    "99.50",
+                    100);
         }
+    }
+
+    private void verifyDecision(
+            SignalVerificationService verification,
+            OffsetDateTime at,
+            String decision,
+            String explanation) {
+        verify(verification, timeout(1500))
+                .record(
+                        eq("KITE"),
+                        eq(42L),
+                        eq("SBIN"),
+                        argThat(candle -> candle.timestamp().isEqual(at)),
+                        any(),
+                        eq(decision),
+                        contains(explanation),
+                        isNull());
     }
 
     private void sendBar(
@@ -194,5 +278,18 @@ class LiveRetestTest {
         BigDecimal value = new BigDecimal(price);
         return new LiveMarketTick(
                 42, at, longSetup ? value : BigDecimal.valueOf(200).subtract(value), volume);
+    }
+
+    private record Monitor(
+            LiveMarketService live,
+            LiveMarketDataFeed feed,
+            AutomatedExecutionService execution,
+            SignalVerificationService verification) {
+        private Consumer<LiveMarketTick> start() {
+            live.start();
+            ArgumentCaptor<Consumer<LiveMarketTick>> subscription = ArgumentCaptor.captor();
+            verify(feed).start(eq(Set.of(42L)), subscription.capture());
+            return subscription.getValue();
+        }
     }
 }

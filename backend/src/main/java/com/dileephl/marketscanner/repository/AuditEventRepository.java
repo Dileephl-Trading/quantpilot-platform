@@ -13,6 +13,9 @@ import java.util.UUID;
 public interface AuditEventRepository extends JpaRepository<AuditEventEntity, UUID> {
     List<AuditEventEntity> findTop200ByOrderByOccurredAtDesc();
 
+    boolean existsByEventTypeAndAggregateTypeAndAggregateIdAndOccurredAtAfter(
+            String eventType, String aggregateType, String aggregateId, OffsetDateTime cutoff);
+
     Page<AuditEventEntity> findByOccurredAtGreaterThanEqualOrderByOccurredAtDesc(
             OffsetDateTime cutoff, Pageable pageable);
 }
