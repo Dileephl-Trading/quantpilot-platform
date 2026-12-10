@@ -19,8 +19,6 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 
 @Service
 public class MarketInstrumentService {
@@ -41,7 +39,8 @@ public class MarketInstrumentService {
         List<MarketInstrumentEntity> instruments = parseNseCashEquities(csv, syncedAt);
         if (instruments.size() < 500) {
             throw new IllegalStateException(
-                    "Instrument import returned too few NSE cash equities; existing data was not changed");
+                    "Instrument import returned too few NSE cash equities; existing data was not"
+                        + " changed");
         }
         repository.saveAll(instruments);
         return new InstrumentSyncResult(
@@ -88,24 +87,6 @@ public class MarketInstrumentService {
                 .limit(100)
                 .map(MarketInstrumentView::from)
                 .toList();
-    }
-
-    public Map<String, Set<String>> predefinedGroups() {
-        return Map.of(
-                "bank-nifty",
-                SectorClassifier.symbols("BANKING"),
-                "banking",
-                SectorClassifier.symbols("BANKING"),
-                "it",
-                SectorClassifier.symbols("IT"),
-                "auto",
-                SectorClassifier.symbols("AUTO"),
-                "energy",
-                SectorClassifier.symbols("ENERGY"),
-                "pharma",
-                SectorClassifier.symbols("PHARMA"),
-                "fmcg",
-                SectorClassifier.symbols("FMCG"));
     }
 
     private List<MarketInstrumentEntity> parseNseCashEquities(String csv, OffsetDateTime syncedAt) {

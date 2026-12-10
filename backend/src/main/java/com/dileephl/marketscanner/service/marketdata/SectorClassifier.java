@@ -80,13 +80,4 @@ public final class SectorClassifier {
                 .findFirst()
                 .orElse("OTHER");
     }
-
-    public static Set<String> symbols(String sector) {
-        return SECTORS.getOrDefault(
-                sector == null ? "" : sector.trim().toUpperCase(Locale.ROOT), Set.of());
-    }
-
-    public static Set<String> sectors() {
-        return SECTORS.keySet();
-    }
 }

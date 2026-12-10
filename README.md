@@ -197,23 +197,24 @@ The verification endpoints are read-only:
 | `POST /api/v1/market-data/instruments/sync` | Download and persist NSE cash-equity symbols |
 | `GET /api/v1/market-data/instruments?query=SBIN` | Search locally persisted symbols |
 | `GET /api/v1/market-data/instruments?sector=BANKING` | Filter synced symbols by local sector classification |
-| `GET /api/v1/market-data/groups` | List predefined Bank Nifty and sector groups |
 | `GET /api/v1/market-data/historical-candles` | Fetch up to seven days of provider historical candles |
 
 ### Live watchlist alerts
 
-After historical verification works, the backend supervisor prepares the default local banking/Bank-Nifty group at the start of each valid NSE session, then includes any additional user-selected symbols. When `KITE_MARKET_DATA_ENABLED=true`, it starts the monitor automatically as soon as today's Kite session is valid. The monitor uses Kite's read-only WebSocket feed, builds only *completed* five-minute candles, and then evaluates the same opening-range/VWAP/volume rules. A `WATCH_LONG` or `WATCH_SHORT` is first recorded locally and then passed through a separate live-execution verification layer; it is not an order unless every live gate passes.
+After historical verification works, the backend supervisor prepares the user-saved default monitoring list at the start of each valid NSE session. In **Market → Watchlist**, add individual synced NSE symbols to the saved defaults or to the current session. The default list starts empty. When `KITE_MARKET_DATA_ENABLED=true`, it starts the monitor automatically as soon as today's Kite session is valid. The monitor uses Kite's read-only WebSocket feed, builds only *completed* five-minute candles, and then evaluates the same opening-range/VWAP/volume rules. A `WATCH_LONG` or `WATCH_SHORT` is first recorded locally and then passed through a separate live-execution verification layer; it is not an order unless every live gate passes.
 
-The default banking/Bank-Nifty rows are session-managed: all active rows—including user-added rows—are disabled at the market boundary. The default rows are re-enabled on the next trading day; user-added rows must be selected again for that day. A restart after the previous close also expires stale user rows before preparing the new session. The live subscription capacity is configurable with `KITE_MAX_LIVE_INSTRUMENTS` and defaults to 50 total symbols. The feed reports connection, stale, and reconnecting states and will attempt reconnection while the current session remains valid. It stops automatically at the configured market boundary, on weekends/holidays, or when the Kite session expires. A manual stop suppresses same-day automatic restarts. After an application restart, complete the daily Kite login again; the server resumes automatically when the session and market window are valid.
+All active rows expire at the market boundary. The database retains the default list for the next session. Session-only additions must be selected again for a later trading day. Restart an already running monitor to apply additions or removals to its live subscription. The live subscription capacity is configurable with `KITE_MAX_LIVE_INSTRUMENTS` and defaults to 50 total symbols. The feed reports connection, stale, and reconnecting states and will attempt reconnection while the current session remains valid. It stops automatically at the configured market boundary, on weekends/holidays, or when the Kite session expires. A manual stop suppresses same-day automatic restarts. After an application restart, complete the daily Kite login again; the server resumes automatically when the session and market window are valid.
 
-The live-alert endpoints are read-only:
+Live monitoring and local watchlist endpoints
 
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /api/v1/live-market/watchlist` | Add a synced NSE symbol to the local watchlist |
 | `GET /api/v1/live-market/watchlist` | View enabled watchlist entries |
 | `DELETE /api/v1/live-market/watchlist/{instrumentToken}` | Disable a watchlist symbol |
-| `POST /api/v1/live-market/watchlist/groups/{group}` | Add a predefined group such as `bank-nifty`, `it`, or `pharma` |
+| `GET /api/v1/live-market/watchlist/defaults` | List saved defaults, including outside market hours |
+| `POST /api/v1/live-market/watchlist/defaults` | Save a synced NSE symbol as a default |
+| `DELETE /api/v1/live-market/watchlist/defaults/{instrumentToken}` | Remove a saved default |
 | `POST /api/v1/live-market/start` | Manually start/restart the WebSocket monitor |
 | `POST /api/v1/live-market/stop` | Stop the monitor without affecting any broker account |
 | `GET /api/v1/live-market/status` | Inspect the connection state and last received tick |

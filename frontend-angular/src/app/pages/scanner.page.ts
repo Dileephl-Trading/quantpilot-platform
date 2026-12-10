@@ -33,7 +33,7 @@ export class ScannerPage {
     return [
       { id: 'kite', label: 'Kite connected', done: startup?.kiteConnected === true },
       { id: 'sync', label: 'NSE synced', done: startup?.instrumentsSynced === true },
-      { id: 'watchlist', label: 'Banking added', done: startup?.watchlistPrepared === true },
+      { id: 'watchlist', label: 'Watchlist ready', done: startup?.watchlistPrepared === true },
       { id: 'monitor', label: 'Monitoring live', done: state === 'CONNECTED' }
     ];
   });
@@ -46,7 +46,7 @@ export class ScannerPage {
     if (status.manuallyStopped) return 'Stopped manually';
     switch (status.blockedStep) {
       case 'sync': return 'Instrument sync failed. Retrying automatically.';
-      case 'watchlist': return 'Banking watchlist setup failed. Retrying automatically.';
+      case 'watchlist': return 'Watchlist setup failed. Retrying automatically.';
       case 'monitor': return 'Monitor could not start. Retrying automatically.';
     }
     switch (this.feed()?.state) {

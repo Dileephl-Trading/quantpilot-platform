@@ -9,22 +9,21 @@ import { MatInputModule } from '@angular/material/input';
 import { MatPaginatorModule } from '@angular/material/paginator';
 import { MatSelectModule } from '@angular/material/select';
 import { ApiService } from '../core/api.service';
-import { IconComponent } from '../components/icon.component';
 import { LiveFeed, WatchSymbol } from '../models/overview';
 
 interface Instrument { instrumentToken: number; tradingsymbol: string; name: string; }
 
 @Component({
   imports: [CurrencyPipe, FormsModule, RouterLink, MatButtonModule, MatFormFieldModule, MatInputModule,
-    MatPaginatorModule, MatSelectModule, IconComponent],
+    MatPaginatorModule, MatSelectModule],
   templateUrl: './watchlist.page.html',
   styleUrl: './watchlist.page.scss'
 })
 export class WatchlistPage {
   private readonly api = inject(ApiService);
   readonly kiteConnected = signal<boolean | null>(null);
-  readonly sectors = [['banking','Banking'], ['it','IT'], ['auto','Auto'], ['energy','Energy'], ['pharma','Pharma'], ['fmcg','FMCG']];
-  sector = '';
+  readonly sessionOpen = signal(false);
+  readonly defaults = signal<WatchSymbol[]>([]);
   readonly feed = signal<LiveFeed | null>(null);
   readonly watchlist = signal<WatchSymbol[]>([]);
   readonly instruments = signal<Instrument[]>([]);
@@ -57,7 +56,8 @@ export class WatchlistPage {
       const results = await Promise.allSettled([
         this.checkKite(),
         this.api.request<LiveFeed>('live-market/status').then(feed => this.feed.set(feed)),
-        this.api.request<WatchSymbol[]>('live-market/watchlist').then(rows => this.updateWatchlist(rows))
+        this.api.request<{ marketOpen: boolean }>('live-market/startup-status').then(status => this.sessionOpen.set(status.marketOpen)),
+        this.loadLists()
       ]);
       this.refreshError.set(results.flatMap(result => result.status === 'rejected' ? [this.message(result.reason)] : []).join(' · '));
     } finally { this.refreshing.set(false); }
@@ -65,32 +65,21 @@ export class WatchlistPage {
 
   search() {
     return this.run('search', async () => {
-      await this.requireKite();
       this.token = null;
       this.instruments.set(await this.api.request<Instrument[]>('market-data/instruments?query=' + encodeURIComponent(this.searchText.trim())));
       if (!this.instruments().length) this.notice.set('No synced instruments match this search.');
     });
   }
 
-  add() {
-    if (this.token == null) return;
-    return this.run('add', async () => {
-      await this.requireKite();
-      const added = await this.api.request<WatchSymbol>('live-market/watchlist', 'POST', { instrumentToken: this.token });
-      this.watchlist.update(rows => [...rows.filter(row => row.instrumentToken !== added.instrumentToken), added]);
+  add(asDefault: boolean) {
+    const instrumentToken = this.token;
+    if (instrumentToken == null) return;
+    return this.run(asDefault ? 'save-default' : 'add-session', async () => {
+      const endpoint = asDefault ? 'live-market/watchlist/defaults' : 'live-market/watchlist';
+      const added = await this.api.request<WatchSymbol>(endpoint, 'POST', { instrumentToken });
+      await this.loadLists();
       this.token = null;
-      this.notice.set('Symbol added.');
-    });
-  }
-
-  addSector() {
-    if (!this.sector) return;
-    return this.run('sector', async () => {
-      await this.requireKite();
-      const group = this.sector;
-      const rows = await this.api.request<WatchSymbol[]>('live-market/watchlist/groups/' + encodeURIComponent(group), 'POST');
-      this.updateWatchlist(rows);
-      this.notice.set('Watchlist updated for ' + (this.sectors.find(option => option[0] === group)?.[1] ?? group) + '.');
+      this.notice.set(asDefault ? added.symbol + ' saved as a default.' : added.symbol + ' added for this session.');
     });
   }
 
@@ -104,17 +93,22 @@ export class WatchlistPage {
     }
   }
 
-  private async requireKite() {
-    await this.checkKite();
-    if (!this.kiteConnected()) throw new Error('Connect Kite first from Market data.');
+  remove(row: WatchSymbol, fromDefaults: boolean) {
+    return this.run('remove', async () => {
+      const endpoint = fromDefaults ? 'live-market/watchlist/defaults/' : 'live-market/watchlist/';
+      await this.api.request(endpoint + row.instrumentToken, 'DELETE');
+      await this.loadLists();
+      this.notice.set(row.symbol + (fromDefaults ? ' removed from defaults.' : ' removed from this session.'));
+    });
   }
 
-  remove(row: WatchSymbol) {
-    return this.run('remove', async () => {
-      await this.api.request('live-market/watchlist/' + row.instrumentToken, 'DELETE');
-      this.updateWatchlist(await this.api.request<WatchSymbol[]>('live-market/watchlist'));
-      this.notice.set(row.symbol + ' removed.');
-    });
+  private async loadLists() {
+    const [defaults, session] = await Promise.all([
+      this.api.request<WatchSymbol[]>('live-market/watchlist/defaults'),
+      this.api.request<WatchSymbol[]>('live-market/watchlist')
+    ]);
+    this.defaults.set(defaults);
+    this.updateWatchlist(session);
   }
 
   private updateWatchlist(rows: WatchSymbol[]) {

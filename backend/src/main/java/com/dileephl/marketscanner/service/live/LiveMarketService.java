@@ -29,7 +29,6 @@ import com.dileephl.marketscanner.service.SignalEngine;
 import com.dileephl.marketscanner.service.SignalEngine.Candle;
 import com.dileephl.marketscanner.service.SignalEngine.TradeSignal;
 import com.dileephl.marketscanner.service.execution.AutomatedExecutionService;
-import com.dileephl.marketscanner.service.marketdata.SectorClassifier;
 import com.dileephl.marketscanner.service.strategy.OpeningRangeRetest;
 import com.dileephl.marketscanner.service.strategy.StrategyPaperService;
 import com.dileephl.marketscanner.util.TradingHistoryWindow;
@@ -52,7 +51,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -138,7 +136,106 @@ public class LiveMarketService {
 
     @Transactional
     public LiveWatchlistView addToWatchlist(long instrumentToken) {
+        if (!marketSessionService.isOpenNow()) {
+            throw new IllegalStateException("Session symbols can be added during NSE market hours");
+        }
         String provider = liveFeed.providerName();
+        watchlistRepository.lockProvider(provider);
+        expirePreviousDayUserEntries(provider);
+        WatchlistEntryEntity entry = watchlistEntry(provider, instrumentToken);
+        if (!entry.isEnabled()) assertCapacityForNewEntry(provider);
+        entry.enable();
+        return LiveWatchlistView.from(watchlistRepository.save(entry));
+    }
+
+    @Transactional(readOnly = true)
+    public List<LiveWatchlistView> defaultWatchlist() {
+        return savedDefaults(liveFeed.providerName()).stream()
+                .map(LiveWatchlistView::from)
+                .toList();
+    }
+
+    @Transactional
+    public LiveWatchlistView saveDefaultSymbol(long instrumentToken) {
+        String provider = liveFeed.providerName();
+        watchlistRepository.lockProvider(provider);
+        WatchlistEntryEntity entry = watchlistEntry(provider, instrumentToken);
+        if (!entry.isAutoManaged()
+                && savedDefaults(provider).size() >= kiteProperties.getMaxLiveInstruments()) {
+            throw new IllegalStateException(
+                    "The default list is limited to "
+                            + kiteProperties.getMaxLiveInstruments()
+                            + " symbols");
+        }
+        entry.markAutoManaged();
+        watchlistRepository.save(entry);
+        prepareDefaultWatchlist(provider);
+        return LiveWatchlistView.from(entry);
+    }
+
+    @Transactional
+    public void removeDefaultSymbol(long instrumentToken) {
+        String provider = liveFeed.providerName();
+        watchlistRepository.lockProvider(provider);
+        watchlistRepository
+                .findByProviderAndInstrumentToken(provider, instrumentToken)
+                .filter(WatchlistEntryEntity::isAutoManaged)
+                .ifPresent(
+                        entry -> {
+                            entry.markUserManaged();
+                            entry.disable();
+                            watchlistRepository.save(entry);
+                        });
+        prepareDefaultWatchlist(provider);
+    }
+
+    /** Activates only saved defaults and keeps extra symbols selected for this trading day. */
+    @Transactional
+    public List<LiveWatchlistView> prepareDefaultWatchlist() {
+        String provider = liveFeed.providerName();
+        watchlistRepository.lockProvider(provider);
+        prepareDefaultWatchlist(provider);
+        return watchlist();
+    }
+
+    private void prepareDefaultWatchlist(String provider) {
+        if (!marketSessionService.isOpenNow()) return;
+        expirePreviousDayUserEntries(provider);
+        int active = currentSessionEntries().size();
+        for (WatchlistEntryEntity entry : savedDefaults(provider)) {
+            if (entry.isEnabled()) continue;
+            if (active >= kiteProperties.getMaxLiveInstruments()) break;
+            entry.enable();
+            watchlistRepository.save(entry);
+            active++;
+        }
+    }
+
+    @Transactional
+    public void removeFromWatchlist(long instrumentToken) {
+        String provider = liveFeed.providerName();
+        watchlistRepository.lockProvider(provider);
+        WatchlistEntryEntity entry =
+                watchlistRepository
+                        .findByProviderAndInstrumentToken(provider, instrumentToken)
+                        .orElseThrow(
+                                () ->
+                                        new IllegalArgumentException(
+                                                "Symbol is not present in the watchlist"));
+        if (entry.isAutoManaged()) {
+            throw new IllegalArgumentException(
+                    "Remove saved symbols from the default monitoring list");
+        }
+        entry.disable();
+        watchlistRepository.save(entry);
+        prepareDefaultWatchlist(provider);
+    }
+
+    private List<WatchlistEntryEntity> savedDefaults(String provider) {
+        return watchlistRepository.findByProviderAndAutoManagedTrueOrderBySymbolAsc(provider);
+    }
+
+    private WatchlistEntryEntity watchlistEntry(String provider, long instrumentToken) {
         MarketInstrumentEntity instrument =
                 instrumentRepository
                         .findByProviderAndInstrumentToken(provider, instrumentToken)
@@ -146,93 +243,19 @@ public class LiveMarketService {
                                 () ->
                                         new IllegalArgumentException(
                                                 "Select a symbol from the synced NSE instrument"
-                                                        + " list"));
-        WatchlistEntryEntity entry =
-                watchlistRepository
-                        .findByProviderAndInstrumentToken(provider, instrumentToken)
-                        .orElseGet(
-                                () -> {
-                                    assertCapacityForNewEntry(provider);
-                                    return new WatchlistEntryEntity(
+                                                    + " list"));
+        return watchlistRepository
+                .findByProviderAndInstrumentToken(provider, instrumentToken)
+                .orElseGet(
+                        () -> {
+                            var entry =
+                                    new WatchlistEntryEntity(
                                             provider,
                                             instrumentToken,
                                             instrument.getTradingsymbol());
-                                });
-        entry.enable();
-        if (!entry.isAutoManaged()) entry.markUserManaged();
-        return LiveWatchlistView.from(watchlistRepository.save(entry));
-    }
-
-    /** Prepares the default banking watchlist for the current session. */
-    @Transactional
-    public List<LiveWatchlistView> ensureDefaultBankNifty() {
-        String provider = liveFeed.providerName();
-        int expiredEntriesCount = expirePreviousDayUserEntries(provider);
-        log.info("Expired entries count from previous day: {}", expiredEntriesCount);
-        Set<String> defaults = SectorClassifier.symbols("BANKING");
-        List<MarketInstrumentEntity> instruments =
-                instrumentRepository.findByProviderAndExchangeOrderByTradingsymbolAsc(
-                        provider, "NSE");
-        int matched = 0;
-        for (MarketInstrumentEntity instrument : instruments) {
-            if (!defaults.contains(instrument.getTradingsymbol())) continue;
-            matched++;
-            WatchlistEntryEntity entry =
-                    watchlistRepository
-                            .findByProviderAndInstrumentToken(
-                                    provider, instrument.getInstrumentToken())
-                            .orElseGet(
-                                    () -> {
-                                        assertCapacityForNewEntry(provider);
-                                        return new WatchlistEntryEntity(
-                                                provider,
-                                                instrument.getInstrumentToken(),
-                                                instrument.getTradingsymbol());
-                                    });
-            entry.markAutoManaged();
-            entry.enable();
-            watchlistRepository.save(entry);
-        }
-        if (matched == 0) {
-            throw new IllegalStateException(
-                    "Sync NSE cash symbols before the default Bank Nifty watchlist can be"
-                            + " prepared");
-        }
-        return watchlist();
-    }
-
-    @Transactional
-    public void removeFromWatchlist(long instrumentToken) {
-        WatchlistEntryEntity entry =
-                watchlistRepository
-                        .findByProviderAndInstrumentToken(liveFeed.providerName(), instrumentToken)
-                        .orElseThrow(
-                                () ->
-                                        new IllegalArgumentException(
-                                                "Symbol is not present in the watchlist"));
-        entry.disable();
-        watchlistRepository.save(entry);
-    }
-
-    @Transactional
-    public List<LiveWatchlistView> addGroup(String group) {
-        Set<String> symbols =
-                switch (group == null ? "" : group.toLowerCase(Locale.ROOT)) {
-                    case "bank-nifty", "banking" -> SectorClassifier.symbols("BANKING");
-                    case "it" -> SectorClassifier.symbols("IT");
-                    case "auto" -> SectorClassifier.symbols("AUTO");
-                    case "energy" -> SectorClassifier.symbols("ENERGY");
-                    case "pharma" -> SectorClassifier.symbols("PHARMA");
-                    case "fmcg" -> SectorClassifier.symbols("FMCG");
-                    default -> throw new IllegalArgumentException("Unknown symbol group: " + group);
-                };
-        List<MarketInstrumentEntity> instruments =
-                instrumentRepository.findByProviderAndExchangeOrderByTradingsymbolAsc(
-                        liveFeed.providerName(), "NSE");
-        instruments.stream()
-                .filter(item -> symbols.contains(item.getTradingsymbol()))
-                .forEach(item -> addToWatchlist(item.getInstrumentToken()));
-        return watchlist();
+                            entry.disable();
+                            return entry;
+                        });
     }
 
     @Transactional(readOnly = true)
@@ -248,6 +271,7 @@ public class LiveMarketService {
     }
 
     @Scheduled(fixedDelay = 30000)
+    @Transactional
     public synchronized void stopAfterSession() {
         if (!marketSessionService.isOpenNow()) endSession();
     }
@@ -279,10 +303,11 @@ public class LiveMarketService {
     @Transactional
     public synchronized int endSession() {
         stopFeed();
+        String provider = liveFeed.providerName();
+        watchlistRepository.lockProvider(provider);
         int disabled = 0;
         for (WatchlistEntryEntity entry :
-                watchlistRepository.findByProviderAndEnabledTrueOrderBySymbolAsc(
-                        liveFeed.providerName())) {
+                watchlistRepository.findByProviderAndEnabledTrueOrderBySymbolAsc(provider)) {
             entry.disable();
             watchlistRepository.save(entry);
             disabled++;
@@ -290,17 +315,14 @@ public class LiveMarketService {
         return disabled;
     }
 
-    private int expirePreviousDayUserEntries(String provider) {
+    private void expirePreviousDayUserEntries(String provider) {
         OffsetDateTime startOfToday = today().atStartOfDay().atOffset(INDIA_OFFSET);
-        int expired = 0;
         for (WatchlistEntryEntity entry :
                 watchlistRepository.findByProviderAndEnabledTrueAndAutoManagedFalseAndAddedAtBefore(
                         provider, startOfToday)) {
             entry.disable();
             watchlistRepository.save(entry);
-            expired++;
         }
-        return expired;
     }
 
     private void assertCapacityForNewEntry(String provider) {

@@ -77,7 +77,8 @@ public class LiveMarketAutomationSupervisor {
                         "GLOBAL",
                         "Expired "
                                 + disabled
-                                + " active watchlist symbols at the session boundary; defaults will be prepared next session");
+                                + " active watchlist symbols at the session boundary; defaults will"
+                                + " be prepared next session");
             }
             return;
         }
@@ -122,7 +123,7 @@ public class LiveMarketAutomationSupervisor {
         }
         if (!today().equals(defaultsPreparedDate)) {
             try {
-                List<LiveWatchlistView> prepared = liveMarket.ensureDefaultBankNifty();
+                List<LiveWatchlistView> prepared = liveMarket.prepareDefaultWatchlist();
                 defaultsPreparedDate = today();
                 blockedStep = null;
                 watchlistClearedDate = null;
@@ -130,7 +131,7 @@ public class LiveMarketAutomationSupervisor {
                         "LIVE_DEFAULT_WATCHLIST_PREPARED",
                         "LIVE_MONITOR",
                         "GLOBAL",
-                        "Prepared the default banking watchlist with "
+                        "Prepared the session watchlist with "
                                 + prepared.size()
                                 + " enabled symbols");
             } catch (RuntimeException error) {
@@ -159,7 +160,8 @@ public class LiveMarketAutomationSupervisor {
                             "LIVE_MONITOR_AUTO_STARTED",
                             "LIVE_MONITOR",
                             "GLOBAL",
-                            "Started from the server scheduler after a valid Kite session was available");
+                            "Started from the server scheduler after a valid Kite session was"
+                                + " available");
                 }
             } catch (RuntimeException error) {
                 blockedStep = "monitor";

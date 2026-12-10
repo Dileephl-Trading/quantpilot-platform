@@ -8,3 +8,9 @@ mat-form-field { min-width:0; }
 .list-paginator { background:transparent; }
 .feedback { padding:8px 12px; background:var(--accent-subtle); border-radius:8px; }
 @media(max-width:600px) { .watchlist-action button { padding-inline:6px; } }
+.watchlist-panel + .watchlist-panel { margin-top:12px; }
+.watchlist-panel h2 { margin:0 0 8px; font-size:1.05rem; }
+.instrument-actions { max-width:48rem; }
+.watchlist-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+.default-list { max-height:18rem; overflow:auto; }
+@media(max-width:600px) { .instrument-actions { grid-template-columns:1fr; } }

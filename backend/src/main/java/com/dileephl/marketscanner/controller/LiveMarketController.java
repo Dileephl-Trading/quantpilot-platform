@@ -59,13 +59,26 @@ public class LiveMarketController {
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/watchlist/groups/{group}")
-    public ResponseEntity<List<LiveWatchlistView>> addGroup(@PathVariable String group) {
-        return ResponseEntity.ok(liveMarketService.addGroup(group));
+    @GetMapping("/watchlist/defaults")
+    public ResponseEntity<List<LiveWatchlistView>> defaultWatchlist() {
+        return ResponseEntity.ok(liveMarketService.defaultWatchlist());
+    }
+
+    @PostMapping("/watchlist/defaults")
+    public ResponseEntity<LiveWatchlistView> saveDefaultSymbol(
+            @Valid @RequestBody AddWatchlistRequest request) {
+        return ResponseEntity.ok(liveMarketService.saveDefaultSymbol(request.instrumentToken()));
+    }
+
+    @DeleteMapping("/watchlist/defaults/{instrumentToken}")
+    public ResponseEntity<Void> removeDefaultSymbol(@PathVariable long instrumentToken) {
+        liveMarketService.removeDefaultSymbol(instrumentToken);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/start")
     public ResponseEntity<LiveFeedStatus> start() {
+        liveMarketService.prepareDefaultWatchlist();
         return ResponseEntity.ok(liveMarketService.start());
     }
 
