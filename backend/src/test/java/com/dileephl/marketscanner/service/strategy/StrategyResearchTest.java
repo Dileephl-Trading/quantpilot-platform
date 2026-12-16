@@ -66,7 +66,7 @@ class StrategyResearchTest {
 
         history.add(bar(7, "101", "101.2", "100.10", "100.90", 100));
         assertThat(variants(rules.evaluate("SBIN", history)))
-                .containsExactly(StrategyVariant.CONFIRMED_RETEST);
+                .containsExactly(StrategyVariant.CONFIRMED_RETEST, StrategyVariant.FILTERED_RETEST);
     }
 
     @Test
@@ -247,6 +247,30 @@ class StrategyResearchTest {
         assertThat(result.validation().trades()).isEqualTo(1);
         assertThat(result.validation().netPnl()).isPositive();
         assertThat(replay.report().missingMinuteBars()).isPositive();
+    }
+
+    @Test
+    void filtersRetestFillsByStopDistanceAndEstimatedNetReward() {
+        var variant = StrategyVariant.FILTERED_RETEST;
+        var book = new StrategyBook(variant, settings());
+        var signalTime = OPEN.plusMinutes(45);
+        var fillTime = signalTime.plusSeconds(10);
+        for (String symbol : List.of("TIGHT", "EXTENDED", "COSTLY", "BALANCED")) {
+            BigDecimal range = bd(symbol.equals("COSTLY") ? "0.1" : "1");
+            book.offer(
+                    new Candidate(
+                            variant, symbol, "OTHER", OrderSide.BUY, signalTime,
+                            bd("102"), bd("100"), null, range, BigDecimal.ZERO, BigDecimal.ZERO),
+                    signalTime);
+        }
+
+        book.onOpen("TIGHT", fillTime, bd("100.29"), bd("100.30"));
+        book.onOpen("EXTENDED", fillTime, bd("101.19"), bd("101.20"));
+        book.onOpen("COSTLY", fillTime, bd("100.055"), bd("100.06"));
+        assertThat(book.openPositions()).isZero();
+
+        book.onOpen("BALANCED", fillTime, bd("100.69"), bd("100.70"));
+        assertThat(book.openPositions()).isOne();
     }
 
     private List<StrategyVariant> variants(List<Candidate> candidates) {

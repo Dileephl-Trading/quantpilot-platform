@@ -21,6 +21,8 @@ final class StrategyBook {
     private static final BigDecimal STAMP_RATE = new BigDecimal("0.00003");
     private static final BigDecimal STT_RATE = new BigDecimal("0.00025");
 
+    private static final BigDecimal MIN_RETEST_DISTANCE_RATIO = new BigDecimal("0.5");
+
     private final StrategyVariant variant;
     private final StrategyResearchParameters settings;
     private final Map<String, QueuedEntry> pending = new LinkedHashMap<>();
@@ -101,6 +103,10 @@ final class StrategyBook {
                         || ask.subtract(bid).multiply(BigDecimal.valueOf(4)).compareTo(nominalRisk)
                                 > 0)) return;
 
+        if (variant == StrategyVariant.FILTERED_RETEST
+                && nominalRisk.compareTo(candidate.maxDistance().multiply(MIN_RETEST_DISTANCE_RATIO))
+                        < 0) return;
+
         BigDecimal expectedStop = adverse(candidate.stop(), opposite(candidate.side()));
         BigDecimal lossPerShare =
                 entryPrice
@@ -122,6 +128,9 @@ final class StrategyBook {
             pending.remove(symbol);
             return;
         }
+        if (variant == StrategyVariant.FILTERED_RETEST
+                && !coversNetRisk(candidate, entryPrice, expectedStop, target, quantity)) return;
+
         positions.put(
                 symbol,
                 new Position(
@@ -270,6 +279,16 @@ final class StrategyBook {
                         net,
                         reason));
         positions.remove(position.symbol());
+    }
+
+    private boolean coversNetRisk(
+            Candidate candidate, BigDecimal entry, BigDecimal stop, BigDecimal target, long quantity) {
+        BigDecimal shares = BigDecimal.valueOf(quantity);
+        BigDecimal netReward = target.subtract(entry).abs().multiply(shares)
+                .subtract(charges(entry, target, candidate.side(), quantity));
+        BigDecimal netRisk = entry.subtract(stop).abs().multiply(shares)
+                .add(charges(entry, stop, candidate.side(), quantity));
+        return netReward.compareTo(netRisk) >= 0;
     }
 
     private BigDecimal charges(BigDecimal entry, BigDecimal exit, OrderSide side, long quantity) {

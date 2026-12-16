@@ -64,6 +64,7 @@ const strategyNames: Record<string, string> = {
   CURRENT_SCANNER: 'Current scanner',
   FRESH_BREAKOUT: 'Fresh breakout',
   CONFIRMED_RETEST: 'Confirmed retest',
+  FILTERED_RETEST: 'Confirmed retest with entry filters',
   TIME_MATCHED_VOLUME: 'Fresh + time-matched volume',
   SECTOR_RANKED: 'Fresh + volume + sector rank',
   FAILED_BREAKOUT_REVERSAL: 'Failed breakout reversal'

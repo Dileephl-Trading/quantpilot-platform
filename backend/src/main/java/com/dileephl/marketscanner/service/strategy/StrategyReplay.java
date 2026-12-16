@@ -175,6 +175,9 @@ final class StrategyReplay {
                         "Fresh entries require a strong candle close and a distance within 2×"
                                 + " recent true range. Retests have a three-bar window and a 0.2×"
                                 + " true-range tolerance.",
+                        "Filtered retest fills require stop distance between 0.5× and 1× recent"
+                                + " true range, at least four spreads, and net target reward at"
+                                + " least as large as estimated net stop risk.",
                         "Five-minute decisions use complete groups of minute candles. The next"
                                 + " eligible minute open models a fill. Same-minute stop and target"
                                 + " hits use the stop.",

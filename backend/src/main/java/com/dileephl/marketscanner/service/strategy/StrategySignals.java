@@ -69,6 +69,18 @@ final class StrategySignals {
                             BigDecimal.ZERO,
                             history,
                             available));
+            candidates.add(
+                    candidate(
+                            StrategyVariant.FILTERED_RETEST,
+                            symbol,
+                            retest.setup().side(),
+                            current,
+                            retest.setup().level(),
+                            null,
+                            retest.recentRange(),
+                            BigDecimal.ZERO,
+                            history,
+                            available));
         }
 
         OrderSide side = signalSide(signal);
