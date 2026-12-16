@@ -311,15 +311,48 @@ class StrategyResearchTest {
         return candidates.stream().map(Candidate::variant).toList();
     }
 
+    @Test
+    void riskBasedQuantityUsesTheCalculatedSizeInLiveSizingAndPaperFills() {
+        var automation = new AutomatedExecutionProperties();
+        automation.setMaxOrderQuantity(1);
+        assertThat(automation.sizeOrder(12)).isOne();
+
+        var time = OPEN.plusMinutes(35);
+        var variant = StrategyVariant.FRESH_BREAKOUT;
+        var candidate = new Candidate(
+                variant, "SBIN", "BANKING", OrderSide.BUY, time,
+                bd("100"), bd("99"), null, bd("2"), bd("2"), bd("0.01"));
+        var capped = new StrategyBook(variant, settings(automation));
+
+        automation.setQuantityMode(AutomatedExecutionProperties.QuantityMode.RISK_BASED);
+        automation.validate();
+        assertThat(automation.sizeOrder(12)).isEqualTo(12);
+        assertThat(automation.sizeOrder(0)).isZero();
+        var riskBased = new StrategyBook(variant, settings(automation));
+
+        for (var book : List.of(capped, riskBased)) {
+            book.offer(candidate, time);
+            book.onOpen("SBIN", time.plusSeconds(10), bd("99.90"), bd("99.90"));
+            book.onOpen("SBIN", time.with(settings().squareOff()), bd("99.90"), bd("99.90"));
+        }
+
+        assertThat(capped.trades().getFirst().quantity()).isOne();
+        assertThat(riskBased.trades().getFirst().quantity()).isGreaterThan(1);
+    }
+
     private StrategyResearchParameters settings() {
+        var automation = new AutomatedExecutionProperties();
+        automation.setMaxOrderQuantity(10);
+        return settings(automation);
+    }
+
+    private StrategyResearchParameters settings(AutomatedExecutionProperties automation) {
         ScannerProperties scanner = new ScannerProperties();
         scanner.setOpeningRangeCandles(2);
         scanner.setVolumeLookback(2);
         scanner.setMinimumCandles(5);
         var session = new MarketSessionProperties();
         session.setNewEntryStart(LocalTime.of(9, 30));
-        var automation = new AutomatedExecutionProperties();
-        automation.setMaxOrderQuantity(10);
         var profile =
                 new TradingProfile(
                         TradingMode.PAPER,

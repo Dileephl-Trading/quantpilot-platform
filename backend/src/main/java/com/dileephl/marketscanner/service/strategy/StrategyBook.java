@@ -187,8 +187,9 @@ final class StrategyBook {
                         .max(BigDecimal.ZERO);
         BigDecimal units =
                 risk.divide(lossPerShare, 0, RoundingMode.DOWN)
-                        .min(capital.divide(price, 0, RoundingMode.DOWN))
-                        .min(BigDecimal.valueOf(settings.maxQuantity()));
+                        .min(capital.divide(price, 0, RoundingMode.DOWN));
+        Long cap = settings.maxQuantity();
+        if (cap != null) units = units.min(BigDecimal.valueOf(cap));
         return units.longValueExact();
     }
 

@@ -20,7 +20,7 @@ record StrategyResearchParameters(
         LocalTime cancelPending,
         LocalTime squareOff,
         TradingProfile profile,
-        long maxQuantity,
+        Long maxQuantity,
         BigDecimal targetMultiple,
         boolean baselineMarketOrder,
         BigDecimal costBps) {
@@ -53,7 +53,7 @@ record StrategyResearchParameters(
                 session.getCancelPendingAt(),
                 session.getSquareOffAt(),
                 profile,
-                execution.getMaxOrderQuantity(),
+                execution.orderQuantityCap(),
                 execution.getTargetRiskReward(),
                 "MARKET".equals(execution.getOrderType()),
                 costBps);

@@ -104,7 +104,7 @@ public class AutomatedExecutionService {
                 auth.hasCurrentAccessToken(),
                 safety.state().killSwitchEnabled(),
                 properties.getMaxSignalAgeSeconds(),
-                properties.getMaxOrderQuantity(),
+                properties.orderQuantityCap(),
                 properties.getOrderType(),
                 currentSafetyState().uncertainForTradingDate(OffsetDateTime.now()));
     }
@@ -253,10 +253,12 @@ public class AutomatedExecutionService {
                 throw new IllegalStateException(
                         "Signal failed risk validation: " + String.join("; ", preview.reasons()));
             }
-            long quantity =
-                    Math.min(preview.maxAllowedQuantity(), properties.getMaxOrderQuantity());
+            long quantity = properties.sizeOrder(preview.maxAllowedQuantity());
             if (quantity <= 0)
                 throw new IllegalStateException("Calculated automated quantity is zero");
+            analysis += "\n\nAutomated sizing · "
+                    + properties.getQuantityMode().name()
+                    + " · Selected quantity " + quantity;
 
             BigDecimal plannedDistance = entry.subtract(stop).abs();
             BigDecimal reward = plannedDistance.multiply(properties.getTargetRiskReward());
@@ -483,7 +485,7 @@ public class AutomatedExecutionService {
             boolean sessionConnected,
             boolean killSwitchEnabled,
             int maxSignalAgeSeconds,
-            long maxOrderQuantity,
+            Long maxOrderQuantity,
             String orderType,
             boolean uncertainBrokerState) {}
 }
