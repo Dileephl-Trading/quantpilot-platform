@@ -45,7 +45,7 @@ public class SignalEngine {
                         .map(Candle::low)
                         .min(Comparator.naturalOrder())
                         .orElseThrow();
-        BigDecimal vwap = vwap(candles);
+        BigDecimal vwap = sessionVwap(candles);
         BigDecimal averageVolume =
                 candles
                         .subList(candles.size() - 1 - settings.volumeLookback(), candles.size() - 1)
@@ -126,7 +126,7 @@ public class SignalEngine {
                 List.copyOf(reasons));
     }
 
-    private BigDecimal vwap(List<Candle> candles) {
+    public static BigDecimal sessionVwap(List<Candle> candles) {
         BigDecimal numerator = BigDecimal.ZERO;
         long totalVolume = 0;
         for (Candle candle : candles) {

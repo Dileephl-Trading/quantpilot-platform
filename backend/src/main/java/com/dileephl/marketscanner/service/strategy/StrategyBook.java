@@ -4,6 +4,7 @@ import com.dileephl.marketscanner.config.AutomatedExecutionProperties;
 import com.dileephl.marketscanner.model.OrderSide;
 import com.dileephl.marketscanner.service.SignalEngine.Candle;
 import com.dileephl.marketscanner.service.strategy.StrategySignals.Candidate;
+import com.dileephl.marketscanner.util.IntradayTradeEconomics;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -14,13 +15,6 @@ import java.util.List;
 import java.util.Map;
 
 final class StrategyBook {
-    private static final BigDecimal BROKERAGE_RATE = new BigDecimal("0.0003");
-    private static final BigDecimal BROKERAGE_CAP = new BigDecimal("20");
-    private static final BigDecimal EXCHANGE_AND_SEBI_RATE = new BigDecimal("0.0000317");
-    private static final BigDecimal GST_MULTIPLIER = new BigDecimal("1.18");
-    private static final BigDecimal STAMP_RATE = new BigDecimal("0.00003");
-    private static final BigDecimal STT_RATE = new BigDecimal("0.00025");
-
     private final StrategyVariant variant;
     private final StrategyResearchParameters settings;
     private final Map<String, QueuedEntry> pending = new LinkedHashMap<>();
@@ -106,7 +100,7 @@ final class StrategyBook {
                 entryPrice
                         .subtract(expectedStop)
                         .abs()
-                        .add(charges(entryPrice, expectedStop, candidate.side(), 1));
+                        .add(IntradayTradeEconomics.estimatedCharges(entryPrice, expectedStop, candidate.side(), 1));
         long quantity = quantity(entryPrice, lossPerShare);
         if (quantity <= 0) return;
         BigDecimal reward = nominalRisk.multiply(settings.targetMultiple());
@@ -122,6 +116,11 @@ final class StrategyBook {
             pending.remove(symbol);
             return;
         }
+        if ((variant == StrategyVariant.CONFIRMED_RETEST || variant == StrategyVariant.VWAP_PULLBACK)
+                && IntradayTradeEconomics.entryBlock(
+                        entryPrice, candidate.stop(), target, candidate.side(), quantity).isPresent())
+            return;
+
         positions.put(
                 symbol,
                 new Position(
@@ -253,7 +252,7 @@ final class StrategyBook {
         BigDecimal gross = difference.multiply(BigDecimal.valueOf(position.quantity()));
         BigDecimal net =
                 gross.subtract(
-                        charges(position.entry(), exit, position.side(), position.quantity()));
+                        IntradayTradeEconomics.estimatedCharges(position.entry(), exit, position.side(), position.quantity()));
         netPnl = netPnl.add(net);
         closed.add(
                 new Trade(
@@ -270,24 +269,6 @@ final class StrategyBook {
                         net,
                         reason));
         positions.remove(position.symbol());
-    }
-
-    private BigDecimal charges(BigDecimal entry, BigDecimal exit, OrderSide side, long quantity) {
-        BigDecimal buy =
-                (side == OrderSide.BUY ? entry : exit).multiply(BigDecimal.valueOf(quantity));
-        BigDecimal sell =
-                (side == OrderSide.SELL ? entry : exit).multiply(BigDecimal.valueOf(quantity));
-        BigDecimal brokerage =
-                buy.multiply(BROKERAGE_RATE)
-                        .min(BROKERAGE_CAP)
-                        .add(sell.multiply(BROKERAGE_RATE).min(BROKERAGE_CAP));
-        return buy.add(sell)
-                .multiply(EXCHANGE_AND_SEBI_RATE)
-                .add(brokerage)
-                .multiply(GST_MULTIPLIER)
-                .add(buy.multiply(STAMP_RATE))
-                .add(sell.multiply(STT_RATE))
-                .setScale(2, RoundingMode.UP);
     }
 
     List<Trade> trades() {

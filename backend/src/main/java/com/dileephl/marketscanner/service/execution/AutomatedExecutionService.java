@@ -23,6 +23,7 @@ import com.dileephl.marketscanner.service.TradingProfileService;
 import com.dileephl.marketscanner.service.audit.AuditTrailService;
 import com.dileephl.marketscanner.service.live.SignalVerificationService;
 import com.dileephl.marketscanner.service.zerodha.KiteAuthService;
+import com.dileephl.marketscanner.util.IntradayTradeEconomics;
 
 import org.springframework.stereotype.Service;
 
@@ -256,6 +257,22 @@ public class AutomatedExecutionService {
                     Math.min(preview.maxAllowedQuantity(), properties.getMaxOrderQuantity());
             if (quantity <= 0)
                 throw new IllegalStateException("Calculated automated quantity is zero");
+
+            BigDecimal plannedDistance = entry.subtract(stop).abs();
+            BigDecimal reward = plannedDistance.multiply(properties.getTargetRiskReward());
+            BigDecimal plannedTarget = alignToTick(
+                    side == OrderSide.BUY ? entry.add(reward) : entry.subtract(reward),
+                    instrument.getTickSize(),
+                    side == OrderSide.BUY ? RoundingMode.DOWN : RoundingMode.UP);
+            analysis += "\n\nPlanned stop distance "
+                    + plannedDistance.toPlainString()
+                    + " INR per share · Estimated target "
+                    + plannedTarget.toPlainString();
+            if (plannedTarget.signum() <= 0)
+                throw new IllegalStateException("Calculated target must be positive");
+            var economicsBlock =
+                    IntradayTradeEconomics.entryBlock(entry, stop, plannedTarget, side, quantity);
+            if (economicsBlock.isPresent()) throw new IllegalStateException(economicsBlock.get());
 
             String orderType = properties.getOrderType();
             Integer expiryMinutes =
