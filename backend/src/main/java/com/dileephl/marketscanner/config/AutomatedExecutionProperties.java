@@ -15,6 +15,7 @@ public class AutomatedExecutionProperties {
     private long statusPollMs = 5000;
     private int maxSignalAgeSeconds = 60;
     private long maxOrderQuantity = 1;
+    private QuantityMode quantityMode = QuantityMode.CAPPED;
     private String orderType = "LIMIT";
     private BigDecimal targetRiskReward = new BigDecimal("2.0");
 
@@ -50,6 +51,23 @@ public class AutomatedExecutionProperties {
         maxOrderQuantity = value;
     }
 
+    public QuantityMode getQuantityMode() {
+        return quantityMode;
+    }
+
+    public void setQuantityMode(QuantityMode value) {
+        quantityMode = value;
+    }
+
+    public Long orderQuantityCap() {
+        return quantityMode == QuantityMode.RISK_BASED ? null : maxOrderQuantity;
+    }
+
+    public long sizeOrder(long riskAndCapitalQuantity) {
+        Long cap = orderQuantityCap();
+        return cap == null ? riskAndCapitalQuantity : Math.min(riskAndCapitalQuantity, cap);
+    }
+
     public String getOrderType() {
         return orderType;
     }
@@ -69,11 +87,17 @@ public class AutomatedExecutionProperties {
     public void validate() {
         if (statusPollMs < 1000
                 || maxSignalAgeSeconds <= 0
-                || maxOrderQuantity <= 0
+                || quantityMode == null
+                || (quantityMode == QuantityMode.CAPPED && maxOrderQuantity <= 0)
                 || !List.of("LIMIT", "MARKET").contains(orderType)
                 || targetRiskReward.signum() <= 0
                 || targetRiskReward.compareTo(BigDecimal.TEN) > 0) {
             throw new IllegalArgumentException("Invalid automated execution configuration");
         }
+    }
+
+    public enum QuantityMode {
+        CAPPED,
+        RISK_BASED
     }
 }

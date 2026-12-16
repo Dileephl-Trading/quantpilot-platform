@@ -11,6 +11,11 @@
     <span class="chip">{{current.sessionConnected ? 'Kite connected' : 'Kite disconnected'}}</span>
     <span class="chip" [class.warning]="current.killSwitchEnabled">Kill switch {{current.killSwitchEnabled ? 'on' : 'off'}}</span>
     @if (current.uncertainBrokerState) { <span class="chip warning">Broker state uncertain</span> }
+    @if (current.maxOrderQuantity === null) {
+      <span class="chip">Risk-based quantity</span>
+    } @else if (current.maxOrderQuantity !== undefined) {
+      <span class="chip">Max shares per order {{ current.maxOrderQuantity }}</span>
+    }
   } @else { <span class="muted">{{action() === 'status' ? 'Loading status…' : 'Status unavailable'}}</span> }
   <button mat-button (click)="refresh()" [disabled]="!!action()">Refresh status</button>
 </section>

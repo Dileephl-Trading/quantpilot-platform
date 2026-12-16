@@ -42,6 +42,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -651,17 +652,15 @@ public class LiveMarketService {
                                 settings.openingRangeCandles(),
                                 activeInterval.candleDuration());
         boolean confirmed = retest != null && retest.stage() == OpeningRangeRetest.Stage.CONFIRMED;
-        boolean entryAllowed = confirmed && retest.holdsAt(completionTick.price());
+        boolean entryAllowed = confirmed
+                && retest.holdsAt(completionTick.price())
+                && !retest.exceedsEntryCap(completionTick.price());
         TradeSignal signal = confirmed ? retest.confirmedSignal(scan) : scan;
         String entryBlock =
                 entryAllowed || retest == null
                         ? ""
                         : confirmed
-                                ? "Live price had reached the stop level when the retest candle"
-                                        + " completed (live price %s, stop %s)."
-                                                .formatted(
-                                                        completionTick.price().toPlainString(),
-                                                        retest.setup().level().toPlainString())
+                                ? retestPriceBlock(retest, completionTick.price())
                                 : describeRetest(
                                         retest, history.get(history.size() - 2), candle, scan);
         String evaluationType =
@@ -749,7 +748,8 @@ public class LiveMarketService {
     private boolean unconfirmedRetestEnded(OpeningRangeRetest.Evaluation retest) {
         return retest != null
                 && (retest.stage() == OpeningRangeRetest.Stage.EXPIRED
-                        || retest.stage() == OpeningRangeRetest.Stage.INVALIDATED)
+                        || retest.stage() == OpeningRangeRetest.Stage.INVALIDATED
+                        || retest.stage() == OpeningRangeRetest.Stage.TOO_EXTENDED)
                 && !retest.setup().confirmed();
     }
 
@@ -758,7 +758,7 @@ public class LiveMarketService {
             case NO_FRESH_BREAKOUT -> "NO_FRESH_BREAKOUT";
             case WAITING -> "WAITING_FOR_RETEST";
             case EXPIRED -> "RETEST_EXPIRED";
-            case INVALIDATED -> "RETEST_INVALIDATED";
+            case INVALIDATED, TOO_EXTENDED -> "RETEST_INVALIDATED";
             case ALREADY_CONFIRMED -> "RETEST_ALREADY_CONFIRMED";
             case INCOMPLETE_DATA -> "INCOMPLETE_DATA";
             case CONFIRMED -> "BLOCKED";
@@ -783,6 +783,13 @@ public class LiveMarketService {
                             + retest.setup().level().toPlainString()
                             + " and close on the breakout side.";
             case INVALIDATED -> invalidatedRetestReason(retest.setup(), candle, scan);
+            case TOO_EXTENDED ->
+                    "Retest cancelled. Candle %s %s crossed the entry cap %s."
+                            .formatted(
+                                    retest.setup().side() == OrderSide.BUY ? "high" : "low",
+                                    (retest.setup().side() == OrderSide.BUY ? candle.high() : candle.low())
+                                            .toPlainString(),
+                                    retest.setup().entryCap().toPlainString());
             case EXPIRED -> "The three-candle window ended without a confirmed retest.";
             case ALREADY_CONFIRMED -> "This breakout already had one confirmed retest.";
             case INCOMPLETE_DATA ->
@@ -790,6 +797,16 @@ public class LiveMarketService {
                             + " candles.";
             case CONFIRMED -> "Retest confirmed.";
         };
+    }
+
+    private String retestPriceBlock(OpeningRangeRetest.Evaluation retest, BigDecimal price) {
+        if (retest.exceedsEntryCap(price)) {
+            return "Live price %s crossed the retest entry cap %s."
+                    .formatted(price.toPlainString(), retest.setup().entryCap().toPlainString());
+        }
+        return "Live price had reached the stop level when the retest candle completed"
+                + " (live price %s, stop %s)."
+                        .formatted(price.toPlainString(), retest.setup().level().toPlainString());
     }
 
     private String invalidatedRetestReason(

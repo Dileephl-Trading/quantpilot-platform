@@ -12,6 +12,7 @@ import com.dileephl.marketscanner.model.TradingProfile;
 import com.dileephl.marketscanner.service.SignalEngine;
 import com.dileephl.marketscanner.service.SignalEngine.Candle;
 import com.dileephl.marketscanner.service.strategy.StrategySignals.Candidate;
+import com.dileephl.marketscanner.util.IntradayTradeEconomics;
 
 import org.junit.jupiter.api.Test;
 
@@ -60,7 +61,7 @@ class StrategyResearchTest {
         assertThat(variants(rules.evaluate("SBIN", history)))
                 .containsExactly(StrategyVariant.CURRENT_SCANNER, StrategyVariant.FRESH_BREAKOUT);
 
-        history.add(bar(6, "101.1", "102", "101", "101.9", 650));
+        history.add(bar(6, "101.1", "101.60", "101", "101.50", 650));
         assertThat(variants(rules.evaluate("SBIN", history)))
                 .containsExactly(StrategyVariant.CURRENT_SCANNER);
 
@@ -249,19 +250,109 @@ class StrategyResearchTest {
         assertThat(replay.report().missingMinuteBars()).isPositive();
     }
 
+    @Test
+    void cancelsTheRetestWhenTheWickCrossesTheFrozenCap() {
+        var settings = settings().scanner();
+        var scanner = new SignalEngine(settings);
+        var history = opening();
+        var retests = new OpeningRangeRetest();
+        var interval = Duration.ofMinutes(5);
+        history.add(bar(5, "100.1", "101.2", "99.8", "101.1", 300));
+        var started = retests.evaluate(history, scanner.evaluate("SBIN", history), OPEN, 2, interval);
+        BigDecimal cap = started.setup().entryCap();
+
+        history.add(bar(6, "101.1", cap.add(bd("0.1")).toPlainString(),
+                "100.1", "100.9", 100));
+        var rejected = retests.evaluate(history, scanner.evaluate("SBIN", history), OPEN, 2, interval);
+        assertThat(rejected.stage()).isEqualTo(OpeningRangeRetest.Stage.TOO_EXTENDED);
+        assertThat(rejected.setup().entryCap()).isEqualByComparingTo(cap);
+
+        history.add(bar(7, "100.9", "101.2", "100.1", "100.9", 100));
+        assertThat(retests.evaluate(history, scanner.evaluate("SBIN", history), OPEN, 2, interval)
+                        .stage())
+                .isEqualTo(OpeningRangeRetest.Stage.NO_FRESH_BREAKOUT);
+    }
+
+    @Test
+    void appliesTheRupeeFloorToStopDistanceAndNetReward() {
+        assertThat(IntradayTradeEconomics.entryBlock(
+                bd("404.85"), bd("405.15"), bd("404.25"), OrderSide.SELL, 1))
+                .hasValueSatisfying(reason -> assertThat(reason).contains("stop distance"));
+        assertThat(IntradayTradeEconomics.entryBlock(
+                bd("100"), bd("99"), bd("101"), OrderSide.BUY, 1))
+                .hasValueSatisfying(reason -> assertThat(reason).contains("net target reward"));
+        assertThat(IntradayTradeEconomics.entryBlock(
+                bd("100"), bd("99"), bd("102"), OrderSide.BUY, 1)).isEmpty();
+    }
+
+    @Test
+    void vwapPullbackUsesThePriorSwingTargetAndSkipsAnEntryAfterPriceReachesIt() {
+        var history = opening();
+        history.add(bar(5, "99.5", "100.4", "98.8", "100", 100));
+        history.add(bar(6, "100", "104", "99.8", "103", 100));
+        history.add(bar(7, "100.4", "100.9", "99.85", "100.70", 100));
+        history.add(bar(8, "100.8", "102.30", "100.8", "102.05", 100));
+        var rules = new StrategySignals(settings(), new TimeMatchedVolume());
+
+        assertThat(rules.evaluate("SBIN", history).stream()
+                        .filter(candidate -> candidate.variant() == StrategyVariant.VWAP_PULLBACK)
+                        .toList()).singleElement().satisfies(candidate -> {
+                    assertThat(candidate.stop()).isLessThan(bd("99.85"));
+                    assertThat(candidate.target()).isEqualByComparingTo("104");
+                    assertThat(candidate.limit()).isEqualByComparingTo("102.05");
+                });
+
+        history.set(8, bar(8, "100.8", "104.00", "100.8", "102.05", 100));
+        assertThat(variants(rules.evaluate("SBIN", history)))
+                .doesNotContain(StrategyVariant.VWAP_PULLBACK);
+    }
+
     private List<StrategyVariant> variants(List<Candidate> candidates) {
         return candidates.stream().map(Candidate::variant).toList();
     }
 
+    @Test
+    void riskBasedQuantityUsesTheCalculatedSizeInLiveSizingAndPaperFills() {
+        var automation = new AutomatedExecutionProperties();
+        automation.setMaxOrderQuantity(1);
+        assertThat(automation.sizeOrder(12)).isOne();
+
+        var time = OPEN.plusMinutes(35);
+        var variant = StrategyVariant.FRESH_BREAKOUT;
+        var candidate = new Candidate(
+                variant, "SBIN", "BANKING", OrderSide.BUY, time,
+                bd("100"), bd("99"), null, bd("2"), bd("2"), bd("0.01"));
+        var capped = new StrategyBook(variant, settings(automation));
+
+        automation.setQuantityMode(AutomatedExecutionProperties.QuantityMode.RISK_BASED);
+        automation.validate();
+        assertThat(automation.sizeOrder(12)).isEqualTo(12);
+        assertThat(automation.sizeOrder(0)).isZero();
+        var riskBased = new StrategyBook(variant, settings(automation));
+
+        for (var book : List.of(capped, riskBased)) {
+            book.offer(candidate, time);
+            book.onOpen("SBIN", time.plusSeconds(10), bd("99.90"), bd("99.90"));
+            book.onOpen("SBIN", time.with(settings().squareOff()), bd("99.90"), bd("99.90"));
+        }
+
+        assertThat(capped.trades().getFirst().quantity()).isOne();
+        assertThat(riskBased.trades().getFirst().quantity()).isGreaterThan(1);
+    }
+
     private StrategyResearchParameters settings() {
+        var automation = new AutomatedExecutionProperties();
+        automation.setMaxOrderQuantity(10);
+        return settings(automation);
+    }
+
+    private StrategyResearchParameters settings(AutomatedExecutionProperties automation) {
         ScannerProperties scanner = new ScannerProperties();
         scanner.setOpeningRangeCandles(2);
         scanner.setVolumeLookback(2);
         scanner.setMinimumCandles(5);
         var session = new MarketSessionProperties();
         session.setNewEntryStart(LocalTime.of(9, 30));
-        var automation = new AutomatedExecutionProperties();
-        automation.setMaxOrderQuantity(10);
         var profile =
                 new TradingProfile(
                         TradingMode.PAPER,

@@ -23,6 +23,7 @@ import com.dileephl.marketscanner.service.TradingProfileService;
 import com.dileephl.marketscanner.service.audit.AuditTrailService;
 import com.dileephl.marketscanner.service.live.SignalVerificationService;
 import com.dileephl.marketscanner.service.zerodha.KiteAuthService;
+import com.dileephl.marketscanner.util.IntradayTradeEconomics;
 
 import org.springframework.stereotype.Service;
 
@@ -103,7 +104,7 @@ public class AutomatedExecutionService {
                 auth.hasCurrentAccessToken(),
                 safety.state().killSwitchEnabled(),
                 properties.getMaxSignalAgeSeconds(),
-                properties.getMaxOrderQuantity(),
+                properties.orderQuantityCap(),
                 properties.getOrderType(),
                 currentSafetyState().uncertainForTradingDate(OffsetDateTime.now()));
     }
@@ -252,10 +253,28 @@ public class AutomatedExecutionService {
                 throw new IllegalStateException(
                         "Signal failed risk validation: " + String.join("; ", preview.reasons()));
             }
-            long quantity =
-                    Math.min(preview.maxAllowedQuantity(), properties.getMaxOrderQuantity());
+            long quantity = properties.sizeOrder(preview.maxAllowedQuantity());
             if (quantity <= 0)
                 throw new IllegalStateException("Calculated automated quantity is zero");
+            analysis += "\n\nAutomated sizing · "
+                    + properties.getQuantityMode().name()
+                    + " · Selected quantity " + quantity;
+
+            BigDecimal plannedDistance = entry.subtract(stop).abs();
+            BigDecimal reward = plannedDistance.multiply(properties.getTargetRiskReward());
+            BigDecimal plannedTarget = alignToTick(
+                    side == OrderSide.BUY ? entry.add(reward) : entry.subtract(reward),
+                    instrument.getTickSize(),
+                    side == OrderSide.BUY ? RoundingMode.DOWN : RoundingMode.UP);
+            analysis += "\n\nPlanned stop distance "
+                    + plannedDistance.toPlainString()
+                    + " INR per share · Estimated target "
+                    + plannedTarget.toPlainString();
+            if (plannedTarget.signum() <= 0)
+                throw new IllegalStateException("Calculated target must be positive");
+            var economicsBlock =
+                    IntradayTradeEconomics.entryBlock(entry, stop, plannedTarget, side, quantity);
+            if (economicsBlock.isPresent()) throw new IllegalStateException(economicsBlock.get());
 
             String orderType = properties.getOrderType();
             Integer expiryMinutes =
@@ -466,7 +485,7 @@ public class AutomatedExecutionService {
             boolean sessionConnected,
             boolean killSwitchEnabled,
             int maxSignalAgeSeconds,
-            long maxOrderQuantity,
+            Long maxOrderQuantity,
             String orderType,
             boolean uncertainBrokerState) {}
 }

@@ -20,6 +20,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class StrategySignals {
+    private static final BigDecimal VWAP_TOLERANCE = new BigDecimal("0.2");
+    private static final BigDecimal PULLBACK_STOP_BUFFER = new BigDecimal("0.1");
+
     private final StrategyResearchParameters settings;
     private final TimeMatchedVolume volume;
     private final SignalEngine scanner;
@@ -65,7 +68,7 @@ final class StrategySignals {
                             current,
                             retest.setup().level(),
                             null,
-                            maxDistance,
+                            retest.setup().entryCap().subtract(retest.setup().level()).abs(),
                             BigDecimal.ZERO,
                             history,
                             available));
@@ -86,6 +89,8 @@ final class StrategySignals {
                             history,
                             available));
         }
+
+        addVwapPullback(candidates, symbol, history, signal.vwap(), retest.recentRange(), available);
 
         OrderSide cross = retest.freshCross();
         if (cross == null) return List.copyOf(candidates);
@@ -123,6 +128,43 @@ final class StrategySignals {
             }
         }
         return List.copyOf(candidates);
+    }
+
+    private void addVwapPullback(
+            List<Candidate> candidates,
+            String symbol,
+            List<Candle> history,
+            BigDecimal currentVwap,
+            BigDecimal recentRange,
+            OffsetDateTime available) {
+        int size = history.size();
+        Candle prior = history.get(size - 4);
+        Candle swing = history.get(size - 3);
+        Candle pullback = history.get(size - 2);
+        Candle confirmation = history.getLast();
+        if (!prior.timestamp().plus(BAR).isEqual(swing.timestamp())
+                || !swing.timestamp().plus(BAR).isEqual(pullback.timestamp())
+                || !pullback.timestamp().plus(BAR).isEqual(confirmation.timestamp())
+                || recentRange.signum() <= 0
+                || swing.high().compareTo(prior.high()) <= 0
+                || pullback.low().compareTo(prior.low()) <= 0
+                || confirmation.close().compareTo(pullback.high()) <= 0
+                || confirmation.close().compareTo(currentVwap) <= 0
+                || confirmation.high().compareTo(swing.high()) >= 0
+                || !within(confirmation.close(), pullback.high(), recentRange)) return;
+
+        List<Candle> beforePullback = history.subList(0, size - 2);
+        if (beforePullback.stream().noneMatch(candle -> candle.volume() > 0)) return;
+        BigDecimal pullbackVwap = SignalEngine.sessionVwap(beforePullback);
+        if (currentVwap.compareTo(pullbackVwap) <= 0
+                || pullback.close().compareTo(pullbackVwap) < 0
+                || !within(pullback.low(), pullbackVwap, recentRange.multiply(VWAP_TOLERANCE))) return;
+
+        BigDecimal stop = pullback.low().subtract(recentRange.multiply(PULLBACK_STOP_BUFFER));
+        if (stop.signum() <= 0) return;
+        candidates.add(candidate(
+                StrategyVariant.VWAP_PULLBACK, symbol, OrderSide.BUY, confirmation,
+                stop, swing.high(), null, BigDecimal.ZERO, history, available));
     }
 
     private void addReversal(

@@ -87,7 +87,11 @@ public final class OpeningRangeRetest {
 
         BigDecimal level = rangeLevel(cross, signal);
         BigDecimal extreme = cross == OrderSide.BUY ? candle.high() : candle.low();
-        setup = new Setup(cross, level, extreme, candle.timestamp(), candle.timestamp(), false);
+        BigDecimal maxDistance = range.multiply(MAX_EXTENSION);
+        BigDecimal entryCap = cross == OrderSide.BUY
+                ? level.add(maxDistance)
+                : level.subtract(maxDistance);
+        setup = new Setup(cross, level, extreme, entryCap, candle.timestamp(), candle.timestamp(), false);
         setups.put(symbol, setup);
         return new Evaluation(Stage.WAITING, setup, cross, range);
     }
@@ -122,6 +126,13 @@ public final class OpeningRangeRetest {
                     setup.advance(candle, extreme, setup.confirmed()),
                     cross,
                     range);
+        }
+
+        BigDecimal candleExtreme = longSetup ? candle.high() : candle.low();
+        if (!setup.confirmed() && outside(candleExtreme, setup.entryCap(), setup.side())) {
+            setups.remove(symbol);
+            return new Evaluation(
+                    Stage.TOO_EXTENDED, setup.advance(candle, extreme, false), cross, range);
         }
 
         boolean confirmed =
@@ -236,6 +247,7 @@ public final class OpeningRangeRetest {
         ALREADY_CONFIRMED,
         EXPIRED,
         INVALIDATED,
+        TOO_EXTENDED,
         INCOMPLETE_DATA
     }
 
@@ -247,6 +259,10 @@ public final class OpeningRangeRetest {
 
         public boolean holdsAt(BigDecimal price) {
             return stage == Stage.CONFIRMED && outside(price, setup.level(), setup.side());
+        }
+
+        public boolean exceedsEntryCap(BigDecimal price) {
+            return outside(price, setup.entryCap(), setup.side());
         }
 
         public List<String> failedPriceChecks(Candle candle, BigDecimal vwap) {
@@ -342,12 +358,13 @@ public final class OpeningRangeRetest {
             OrderSide side,
             BigDecimal level,
             BigDecimal extreme,
+            BigDecimal entryCap,
             OffsetDateTime breakoutCandle,
             OffsetDateTime lastCandle,
             boolean confirmed) {
         private Setup advance(Candle candle, BigDecimal newExtreme, boolean wasConfirmed) {
             return new Setup(
-                    side, level, newExtreme, breakoutCandle, candle.timestamp(), wasConfirmed);
+                    side, level, newExtreme, entryCap, breakoutCandle, candle.timestamp(), wasConfirmed);
         }
     }
 }

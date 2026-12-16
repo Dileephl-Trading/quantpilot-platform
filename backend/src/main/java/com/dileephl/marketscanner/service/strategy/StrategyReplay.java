@@ -174,7 +174,13 @@ final class StrategyReplay {
                                 + "× the chosen baseline.",
                         "Fresh entries require a strong candle close and a distance within 2×"
                                 + " recent true range. Retests have a three-bar window and a 0.2×"
-                                + " true-range tolerance.",
+                                + " true-range tolerance. A wick past the cap fixed at the breakout"
+                                + " cancels the setup.",
+                        "Confirmed retest and VWAP pullback fills need a stop distance and"
+                                + " expected net target reward of at least 1 INR per share.",
+                        "VWAP pullback looks for a higher low near rising session VWAP. It"
+                                + " enters on a close above the pullback high, with the stop below"
+                                + " the pullback low and the prior swing high as the target.",
                         "Five-minute decisions use complete groups of minute candles. The next"
                                 + " eligible minute open models a fill. Same-minute stop and target"
                                 + " hits use the stop.",

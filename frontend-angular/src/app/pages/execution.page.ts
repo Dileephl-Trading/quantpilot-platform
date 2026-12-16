@@ -11,7 +11,13 @@ import { MatSelectModule } from '@angular/material/select';
 import { ApiService } from '../core/api.service';
 import { IconComponent } from '../components/icon.component';
 
-interface Automation { enabled: boolean; sessionConnected: boolean; killSwitchEnabled: boolean; uncertainBrokerState: boolean; }
+interface Automation {
+  enabled: boolean;
+  sessionConnected: boolean;
+  killSwitchEnabled: boolean;
+  uncertainBrokerState: boolean;
+  maxOrderQuantity?: number | null;
+}
 interface Preview { allowed: boolean; maxAllowedQuantity: number; proposedRisk: number; reasons: string[]; executionMode: string; }
 
 @Component({
