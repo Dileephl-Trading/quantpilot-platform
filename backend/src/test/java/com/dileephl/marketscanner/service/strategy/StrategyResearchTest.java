@@ -273,6 +273,50 @@ class StrategyResearchTest {
         assertThat(book.openPositions()).isOne();
     }
 
+    @Test
+    void studyUsesPriorDailyBarsAndTriggersWithoutWaitingForASecondClose() {
+        var daily = new ArrayList<Candle>();
+        var volume = new TimeMatchedVolume();
+        var opening = bar(0, "100", "101", "99", "100.50", 200);
+        for (int day = 1; day <= 15; day++) {
+            daily.add(dated(bar(0, "100", "105", "95", "100", 1000), -day, 1000));
+            volume.record("SBIN", dated(opening, -day, 100));
+        }
+        daily.add(bar(0, "100", "150", "50", "100", 1000));
+        volume.record("SBIN", dated(opening, 0, 2000));
+        var study = new OpeningBreakoutStudy(settings().zone(), Map.of("SBIN", daily));
+        var candidate = study.candidates(Map.of("SBIN", opening), volume).getFirst();
+        assertThat(candidate.limit()).isEqualByComparingTo("101");
+        assertThat(candidate.stop()).isEqualByComparingTo("100");
+        assertThat(candidate.volumeRatio()).isEqualByComparingTo("2");
+
+        var book = new StrategyBook(StrategyVariant.FIVE_MINUTE_OPENING_BREAKOUT, settings());
+        var triggerMinute = OPEN.plusMinutes(5);
+        book.offer(candidate, triggerMinute);
+        book.onOpen("SBIN", triggerMinute, bd("100.20"), bd("100.20"));
+        assertThat(book.openPositions()).isZero();
+        book.onIntraminute("SBIN", new Candle(triggerMinute, bd("100.20"), bd("101.50"),
+                bd("100.10"), bd("100.50"), 500));
+        assertThat(book.openPositions()).isOne();
+
+        var squareOff = OPEN.with(settings().squareOff());
+        book.onOpen("SBIN", squareOff, bd("103"), bd("103"));
+        assertThat(book.trades()).singleElement().satisfies(trade -> {
+            assertThat(trade.entry()).isEqualByComparingTo("101.0101");
+            assertThat(trade.reason()).isEqualTo("SQUARE_OFF");
+        });
+
+        var gap = new StrategyBook(StrategyVariant.FIVE_MINUTE_OPENING_BREAKOUT, settings());
+        gap.offer(candidate, triggerMinute);
+        gap.onOpen("SBIN", triggerMinute, bd("102"), bd("102"));
+        gap.onIntraminute("SBIN", new Candle(triggerMinute, bd("102"), bd("102.50"),
+                bd("101"), bd("101.50"), 500));
+        assertThat(gap.trades()).singleElement().satisfies(trade -> {
+            assertThat(trade.entry()).isEqualByComparingTo("102.0102");
+            assertThat(trade.reason()).isEqualTo("STOP");
+        });
+    }
+
     private List<StrategyVariant> variants(List<Candidate> candidates) {
         return candidates.stream().map(Candidate::variant).toList();
     }

@@ -131,8 +131,21 @@ public class StrategyResearchService {
 
     private void run(
             Request request, StrategyResearchParameters settings, Map<String, Long> tokens) {
-        var replay = new StrategyReplay(request, settings);
         try {
+            var daily = new LinkedHashMap<String, List<Candle>>();
+            job = new Job("RUNNING", "Loading daily history for the opening breakout", null);
+            for (var entry : tokens.entrySet()) {
+                daily.put(
+                        entry.getKey(),
+                        marketData.historicalCandles(
+                                entry.getValue(),
+                                CandleInterval.DAY,
+                                request.from().minusDays(WARMUP_DAYS)
+                                        .atStartOfDay(settings.zone()).toOffsetDateTime(),
+                                request.to().atTime(settings.squareOff())
+                                        .atZone(settings.zone()).toOffsetDateTime()));
+            }
+            var replay = new StrategyReplay(request, settings, daily);
             for (LocalDate from = request.from().minusDays(WARMUP_DAYS);
                     !from.isAfter(request.to());
                     from = from.plusDays(CHUNK_DAYS)) {

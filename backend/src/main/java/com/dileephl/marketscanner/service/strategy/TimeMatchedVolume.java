@@ -33,6 +33,18 @@ final class TimeMatchedVolume {
                 .divide(BigDecimal.valueOf(previous.size()), 4, RoundingMode.HALF_UP);
     }
 
+    BigDecimal openingAverage(String symbol, Candle candle, int sessions) {
+        var history = volumes.get(slot(symbol, candle));
+        if (history == null) return BigDecimal.ZERO;
+        var previous = history.headMap(candle.timestamp().toLocalDate(), false);
+        if (previous.size() < sessions) return BigDecimal.ZERO;
+        return previous.descendingMap().values().stream()
+                .limit(sessions)
+                .map(BigDecimal::valueOf)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .divide(BigDecimal.valueOf(sessions), 4, RoundingMode.HALF_UP);
+    }
+
     private Slot slot(String symbol, Candle candle) {
         return new Slot(symbol, candle.timestamp().toLocalTime());
     }

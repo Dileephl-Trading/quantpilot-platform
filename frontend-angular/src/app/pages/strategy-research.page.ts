@@ -65,6 +65,7 @@ const strategyNames: Record<string, string> = {
   FRESH_BREAKOUT: 'Fresh breakout',
   CONFIRMED_RETEST: 'Confirmed retest',
   FILTERED_RETEST: 'Confirmed retest with entry filters',
+  FIVE_MINUTE_OPENING_BREAKOUT: 'Five-minute opening breakout',
   TIME_MATCHED_VOLUME: 'Fresh + time-matched volume',
   SECTOR_RANKED: 'Fresh + volume + sector rank',
   FAILED_BREAKOUT_REVERSAL: 'Failed breakout reversal'

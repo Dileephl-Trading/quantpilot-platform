@@ -54,7 +54,10 @@ final class StrategyBook {
                                 .atTime(settings.cancelPending())
                                 .atZone(settings.zone())
                                 .toOffsetDateTime()
-                        : availableAt.plus(AutomatedExecutionProperties.ENTRY_LIFETIME);
+                        : openingBreakout()
+                                ? availableAt.toLocalDate().atTime(settings.entryCutoff())
+                                        .atZone(settings.zone()).toOffsetDateTime()
+                                : availableAt.plus(AutomatedExecutionProperties.ENTRY_LIFETIME);
         pending.put(candidate.symbol(), new QueuedEntry(candidate, availableAt, expiry));
     }
 
@@ -83,21 +86,33 @@ final class StrategyBook {
             }
         }
 
+        fillPending(symbol, time, bid, ask);
+    }
+
+    private void fillPending(String symbol, OffsetDateTime time, BigDecimal bid, BigDecimal ask) {
         var entry = pending.get(symbol);
-        if (entry == null || !time.isAfter(entry.availableAt()) || !time.isBefore(entry.expiry()))
+        if (entry == null || !time.isBefore(entry.expiry())) return;
+        if (openingBreakout() ? time.isBefore(entry.availableAt()) : !time.isAfter(entry.availableAt()))
             return;
         Candidate candidate = entry.candidate();
         BigDecimal entryPrice =
                 adverse(candidate.side() == OrderSide.BUY ? ask : bid, candidate.side());
         BigDecimal marketExit = candidate.side() == OrderSide.BUY ? bid : ask;
 
-        if (!validSide(candidate, marketExit)) {
+        if (!openingBreakout() && !validSide(candidate, marketExit)) {
             pending.remove(symbol);
             return;
         }
         if (!baseline() && (!entryWindow(time) || !capacity(time, false))) return;
-        if (!crossesLimit(candidate, entryPrice)) return;
-        BigDecimal nominalRisk = entryPrice.subtract(candidate.stop()).abs();
+        BigDecimal stop = candidate.stop();
+        if (openingBreakout()) {
+            BigDecimal observedPrice = candidate.side() == OrderSide.BUY ? ask : bid;
+            if (!breakoutTriggered(candidate, observedPrice)) return;
+            stop = entryPrice.add(candidate.stop().subtract(candidate.limit()));
+        } else if (!crossesLimit(candidate, entryPrice)) {
+            return;
+        }
+        BigDecimal nominalRisk = entryPrice.subtract(stop).abs();
         if (candidate.maxDistance() != null
                 && (nominalRisk.compareTo(candidate.maxDistance()) > 0
                         || ask.subtract(bid).multiply(BigDecimal.valueOf(4)).compareTo(nominalRisk)
@@ -107,7 +122,7 @@ final class StrategyBook {
                 && nominalRisk.compareTo(candidate.maxDistance().multiply(MIN_RETEST_DISTANCE_RATIO))
                         < 0) return;
 
-        BigDecimal expectedStop = adverse(candidate.stop(), opposite(candidate.side()));
+        BigDecimal expectedStop = adverse(stop, opposite(candidate.side()));
         BigDecimal lossPerShare =
                 entryPrice
                         .subtract(expectedStop)
@@ -117,14 +132,16 @@ final class StrategyBook {
         if (quantity <= 0) return;
         BigDecimal reward = nominalRisk.multiply(settings.targetMultiple());
         BigDecimal target =
-                candidate.target() != null
-                        ? candidate.target()
-                        : candidate.side() == OrderSide.BUY
-                                ? entryPrice.add(reward)
-                                : entryPrice.subtract(reward);
-        if (target.signum() <= 0
+                openingBreakout()
+                        ? null
+                        : candidate.target() != null
+                                ? candidate.target()
+                                : candidate.side() == OrderSide.BUY
+                                        ? entryPrice.add(reward)
+                                        : entryPrice.subtract(reward);
+        if (target != null && (target.signum() <= 0
                 || (candidate.side() == OrderSide.BUY && target.compareTo(entryPrice) <= 0)
-                || (candidate.side() == OrderSide.SELL && target.compareTo(entryPrice) >= 0)) {
+                || (candidate.side() == OrderSide.SELL && target.compareTo(entryPrice) >= 0))) {
             pending.remove(symbol);
             return;
         }
@@ -139,7 +156,7 @@ final class StrategyBook {
                         candidate.side(),
                         time,
                         entryPrice,
-                        candidate.stop(),
+                        stop,
                         target,
                         quantity,
                         lossPerShare.multiply(BigDecimal.valueOf(quantity))));
@@ -152,6 +169,18 @@ final class StrategyBook {
 
     void onIntraminute(String symbol, Candle minute) {
         Position position = positions.get(symbol);
+        if (position == null && openingBreakout()) {
+            var entry = pending.get(symbol);
+            if (entry != null) {
+                Candidate candidate = entry.candidate();
+                BigDecimal extreme = candidate.side() == OrderSide.BUY ? minute.high() : minute.low();
+                if (breakoutTriggered(candidate, extreme)) {
+                    BigDecimal trigger = candidate.limit();
+                    fillPending(symbol, minute.timestamp(), trigger, trigger);
+                    position = positions.get(symbol);
+                }
+            }
+        }
         if (position == null) return;
         boolean longPosition = position.side() == OrderSide.BUY;
         OffsetDateTime end = minute.timestamp().plusMinutes(1);
@@ -206,8 +235,21 @@ final class StrategyBook {
         return variant == StrategyVariant.CURRENT_SCANNER;
     }
 
+    private boolean openingBreakout() {
+        return variant == StrategyVariant.FIVE_MINUTE_OPENING_BREAKOUT;
+    }
+
+    private boolean breakoutTriggered(Candidate candidate, BigDecimal price) {
+        return candidate.side() == OrderSide.BUY
+                ? price.compareTo(candidate.limit()) >= 0
+                : price.compareTo(candidate.limit()) <= 0;
+    }
+
     private boolean entryWindow(OffsetDateTime time) {
-        return !time.toLocalTime().isBefore(settings.entryStart())
+        var start = openingBreakout()
+                ? settings.open().plus(StrategyResearchParameters.BAR)
+                : settings.entryStart();
+        return !time.toLocalTime().isBefore(start)
                 && time.toLocalTime().isBefore(settings.entryCutoff());
     }
 
@@ -240,9 +282,10 @@ final class StrategyBook {
     }
 
     private boolean targetHit(Position position, BigDecimal price) {
-        return position.side() == OrderSide.BUY
-                ? price.compareTo(position.target()) >= 0
-                : price.compareTo(position.target()) <= 0;
+        return position.target() != null
+                && (position.side() == OrderSide.BUY
+                        ? price.compareTo(position.target()) >= 0
+                        : price.compareTo(position.target()) <= 0);
     }
 
     private BigDecimal adverse(BigDecimal price, OrderSide side) {

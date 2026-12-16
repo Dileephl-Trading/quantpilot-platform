@@ -59,6 +59,11 @@ final class StrategyDay {
         rank(ranked, availableAt);
     }
 
+    void offerOpeningBreakouts(List<Candidate> candidates, OffsetDateTime time) {
+        var book = books.get(StrategyVariant.FIVE_MINUTE_OPENING_BREAKOUT);
+        candidates.forEach(candidate -> book.offer(candidate, time));
+    }
+
     private boolean append(String symbol, Candle candle) {
         var history = histories.computeIfAbsent(symbol, ignored -> new ArrayList<>());
         if (!history.isEmpty() && !candle.timestamp().isAfter(history.getLast().timestamp()))

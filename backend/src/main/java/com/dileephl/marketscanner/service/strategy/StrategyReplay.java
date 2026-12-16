@@ -23,6 +23,7 @@ final class StrategyReplay {
     private final Request request;
     private final StrategyResearchParameters settings;
     private final TimeMatchedVolume volume = new TimeMatchedVolume();
+    private final OpeningBreakoutStudy openingBreakout;
     private final Map<StrategyVariant, StrategyMetrics> development =
             new EnumMap<>(StrategyVariant.class);
     private final Map<StrategyVariant, StrategyMetrics> validation =
@@ -31,8 +32,14 @@ final class StrategyReplay {
     private int missingMinuteBars;
 
     StrategyReplay(Request request, StrategyResearchParameters settings) {
+        this(request, settings, Map.of());
+    }
+
+    StrategyReplay(
+            Request request, StrategyResearchParameters settings, Map<String, List<Candle>> daily) {
         this.request = request;
         this.settings = settings;
+        openingBreakout = new OpeningBreakoutStudy(settings.zone(), daily);
         for (StrategyVariant variant : StrategyVariant.values()) {
             development.put(variant, new StrategyMetrics());
             validation.put(variant, new StrategyMetrics());
@@ -98,8 +105,14 @@ final class StrategyReplay {
             int slot = (int) (Duration.between(start, minute).toMinutes() % 5);
             if (slot == 0 && !accumulating.isEmpty()) {
                 accumulating.entrySet().removeIf(entry -> counts.get(entry.getKey()) != 5);
-                if (measured) day.onCompletedBars(accumulating, minute);
-                else accumulating.forEach(volume::record);
+                if (measured) {
+                    if (minute.equals(start.plus(StrategyResearchParameters.BAR))) {
+                        day.offerOpeningBreakouts(openingBreakout.candidates(accumulating, volume), minute);
+                    }
+                    day.onCompletedBars(accumulating, minute);
+                } else {
+                    accumulating.forEach(volume::record);
+                }
                 accumulating.clear();
                 counts.clear();
             }
@@ -181,6 +194,12 @@ final class StrategyReplay {
                         "Five-minute decisions use complete groups of minute candles. The next"
                                 + " eligible minute open models a fill. Same-minute stop and target"
                                 + " hits use the stop.",
+                        "Five-minute opening breakout ranks up to 20 selected NSE symbols by"
+                                + " opening relative volume versus the prior 14 sessions (at"
+                                + " least 1×). It enters on the opening high or low in the"
+                                + " candle direction, with a stop 10% of 14-session daily ATR"
+                                + " from the fill and an exit by the configured square-off."
+                                + " NSE profile limits and costs apply.",
                         "One-minute open is a market data observation. Spread and slippage are"
                                 + " approximated by the selected cost per side.",
                         "Sizes use the current profile's cash, position, daily risk and quantity"
