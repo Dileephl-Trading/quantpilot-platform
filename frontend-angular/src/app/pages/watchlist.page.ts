@@ -9,9 +9,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatPaginatorModule } from '@angular/material/paginator';
 import { MatSelectModule } from '@angular/material/select';
 import { ApiService } from '../core/api.service';
-import { LiveFeed, WatchSymbol } from '../models/overview';
-
-interface Instrument { instrumentToken: number; tradingsymbol: string; name: string; }
+import { InstrumentMatch, LiveFeed, WatchSymbol } from '../models/overview';
 
 @Component({
   imports: [CurrencyPipe, FormsModule, RouterLink, MatButtonModule, MatFormFieldModule, MatInputModule,
@@ -26,7 +24,7 @@ export class WatchlistPage {
   readonly defaults = signal<WatchSymbol[]>([]);
   readonly feed = signal<LiveFeed | null>(null);
   readonly watchlist = signal<WatchSymbol[]>([]);
-  readonly instruments = signal<Instrument[]>([]);
+  readonly instruments = signal<InstrumentMatch[]>([]);
   readonly busy = signal('');
   readonly refreshing = signal(false);
   readonly error = timedFeedback('', ERROR_MS);
@@ -66,7 +64,7 @@ export class WatchlistPage {
   search() {
     return this.run('search', async () => {
       this.token = null;
-      this.instruments.set(await this.api.request<Instrument[]>('market-data/instruments?query=' + encodeURIComponent(this.searchText.trim())));
+      this.instruments.set(await this.api.searchNseInstruments(this.searchText));
       if (!this.instruments().length) this.notice.set('No synced instruments match this search.');
     });
   }

@@ -5,6 +5,7 @@ export interface TradingProfile {
   maxDailyLoss: number;
   killSwitchEnabled: boolean;
 }
+export interface InstrumentMatch { instrumentToken: number; tradingsymbol: string; name: string; }
 export interface WatchSymbol { instrumentToken: number; symbol: string; enabled: boolean; autoManaged?: boolean; }
 export interface LiveFeed { state: string; latestPrices: Record<string, number>; }
 export interface Candle {

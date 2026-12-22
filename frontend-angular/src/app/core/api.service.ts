@@ -1,12 +1,17 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom, timeout, TimeoutError } from 'rxjs';
+import { InstrumentMatch } from '../models/overview';
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private readonly http = inject(HttpClient);
   readonly authenticated = signal(false);
   readonly sessionExpired = signal(false);
+  searchNseInstruments(query: string): Promise<InstrumentMatch[]> {
+    return this.request<InstrumentMatch[]>('market-data/instruments?query=' + encodeURIComponent(query.trim()));
+  }
+
   async request<T>(path: string, method = 'GET', body?: unknown, headers?: Record<string, string>): Promise<T> {
     try {
       return await firstValueFrom(this.http.request<T>(method, '/api/v1/' + path, { body, headers, withCredentials: true }).pipe(timeout(method === 'GET' ? 15000 : 60000)));

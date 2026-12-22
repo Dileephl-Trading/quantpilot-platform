@@ -1,8 +1,9 @@
 import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatChipsModule } from '@angular/material/chips';
 import { provideNativeDateAdapter } from '@angular/material/core';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -11,7 +12,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { timer } from 'rxjs';
 import { istTradingDate } from '../components/trading-date-picker.component';
 import { ApiService } from '../core/api.service';
-import { WatchSymbol } from '../models/overview';
+import { InstrumentMatch, WatchSymbol } from '../models/overview';
 
 interface Breakdown { name: string; trades: number; netPnl: number; }
 interface Metrics {
@@ -97,7 +98,8 @@ const strategyRules: Record<string, string> = {
 };
 
 @Component({
-  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatDatepickerModule, CurrencyPipe, DatePipe, DecimalPipe],
+  imports: [FormsModule, MatButtonModule, MatChipsModule, MatFormFieldModule, MatInputModule,
+    MatSelectModule, MatDatepickerModule, CurrencyPipe, DatePipe, DecimalPipe],
   providers: [provideNativeDateAdapter()],
   templateUrl: './strategy-research.page.html',
   styleUrl: './strategy-research.page.scss'
@@ -116,10 +118,20 @@ export class StrategyResearchPage {
   readonly watchlistLoading = signal(true);
   readonly watchlistError = signal('');
   readonly defaultSymbols = signal<string[]>([]);
+  readonly symbols = signal<string[]>([]);
+  readonly searching = signal(false);
+  readonly searchComplete = signal(false);
+  readonly searchError = signal('');
+  readonly instrumentMatches = signal<InstrumentMatch[]>([]);
+  readonly availableInstruments = computed(() => {
+    const selected = new Set(this.symbols());
+    return this.instrumentMatches().filter(instrument => !selected.has(instrument.tradingsymbol));
+  });
   readonly strategyNames = strategyNames;
   readonly strategyRules = strategyRules;
 
-  symbols = '';
+  symbolQuery = '';
+  selectedSymbol: string | null = null;
   from: Date | null = this.pickerDate(this.daysAgo(90));
   to: Date | null = this.maxDate;
   validationFrom: Date | null = null;
@@ -147,8 +159,9 @@ export class StrategyResearchPage {
     this.watchlistError.set('');
     try {
       const defaults = await this.api.request<WatchSymbol[]>('live-market/watchlist/defaults');
-      this.defaultSymbols.set(defaults.map(row => row.symbol));
-      if (!this.symbols.trim()) this.useDefaults();
+      this.defaultSymbols.set([...new Set(defaults.map(row => row.symbol))]);
+      this.symbols.update(symbols => [...new Set([...this.defaultSymbols(), ...symbols])]);
+      if (this.selectedSymbol && this.symbols().includes(this.selectedSymbol)) this.selectedSymbol = null;
       if (!this.auditSymbol) this.auditSymbol = this.defaultSymbols()[0] ?? '';
     } catch {
       this.watchlistError.set('Unable to load the saved Live Monitor symbols.');
@@ -158,14 +171,45 @@ export class StrategyResearchPage {
   }
 
   useDefaults() {
-    this.symbols = this.defaultSymbols().join(', ');
+    this.symbols.set(this.defaultSymbols());
+    this.selectedSymbol = null;
+  }
+
+  async searchSymbols() {
+    const query = this.symbolQuery.trim();
+    if (!query || this.searching()) return;
+    this.searching.set(true);
+    this.searchError.set('');
+    this.searchComplete.set(false);
+    this.selectedSymbol = null;
+    this.instrumentMatches.set([]);
+    try {
+      const matches = await this.api.searchNseInstruments(query);
+      this.instrumentMatches.set(matches);
+      this.searchComplete.set(true);
+    } catch (error) {
+      this.searchError.set(error instanceof Error ? error.message : String(error));
+    } finally {
+      this.searching.set(false);
+    }
+  }
+
+  addSymbol() {
+    const symbol = this.selectedSymbol;
+    if (!symbol || !this.availableInstruments().some(instrument => instrument.tradingsymbol === symbol)) return;
+    this.symbols.update(symbols => [...symbols, symbol]);
+    this.selectedSymbol = null;
+  }
+
+  removeSymbol(symbol: string) {
+    this.symbols.update(symbols => symbols.filter(selected => selected !== symbol));
   }
 
   async runReplay() {
     const from = this.dateKey(this.from);
     const to = this.dateKey(this.to);
-    if (!from || !to) return;
-    const symbols = this.symbols.split(/[\s,]+/).map(symbol => symbol.trim()).filter(Boolean);
+    const symbols = this.symbols();
+    if (!from || !to || !symbols.length || this.watchlistLoading() || this.job()?.status === 'RUNNING') return;
     await this.run(async () => {
       this.job.set(await this.api.request<ReplayJob>('scanner/research/replay', 'POST', {
         symbols, from, to, validationFrom: this.dateKey(this.validationFrom), slippageBps: this.slippageBps

@@ -9,11 +9,56 @@
 @switch (mode()) {
   @case ('replay') {
     <section class="panel">
+      <div class="replay-symbols">
+        <div class="results-heading">
+          <h2>NSE stocks for replay</h2>
+          @if (defaultSymbols().length) {
+            <button mat-button type="button" (click)="useDefaults()" [disabled]="watchlistLoading()">Use Live Monitor defaults</button>
+          }
+        </div>
+        @if (watchlistError()) {
+          <p class="muted" role="status">{{watchlistError()}} <button mat-button type="button" (click)="loadDefaults()">Retry</button></p>
+        }
+        @if (symbols().length) {
+          <mat-chip-set aria-label="Stocks selected for replay">
+            @for (symbol of symbols(); track symbol) {
+              <mat-chip (removed)="removeSymbol(symbol)">
+                {{symbol}}
+                <button matChipRemove type="button" [attr.aria-label]="'Remove ' + symbol + ' from replay'">
+                  <span aria-hidden="true">×</span>
+                </button>
+              </mat-chip>
+            }
+          </mat-chip-set>
+        } @else {
+          <p class="muted">{{watchlistLoading() ? 'Loading saved defaults…' : 'Add at least one stock to run replay.'}}</p>
+        }
+        <form class="symbol-search" (ngSubmit)="searchSymbols()">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Symbol or company name</mat-label>
+            <input matInput name="symbolQuery" [(ngModel)]="symbolQuery" placeholder="SBIN or State Bank">
+          </mat-form-field>
+          <button mat-stroked-button type="submit" [disabled]="searching() || !symbolQuery.trim()">{{searching() ? 'Searching…' : 'Search'}}</button>
+        </form>
+        @if (availableInstruments().length) {
+          <div class="symbol-search">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Matching stocks</mat-label>
+              <mat-select [(value)]="selectedSymbol">
+                @for (instrument of availableInstruments(); track instrument.instrumentToken) {
+                  <mat-option [value]="instrument.tradingsymbol">{{instrument.tradingsymbol}} · {{instrument.name || 'NSE'}}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <button mat-stroked-button type="button" [disabled]="!selectedSymbol" (click)="addSymbol()">Add to replay</button>
+          </div>
+        }
+        @if (searchError()) { <p class="error" role="alert">{{searchError()}}</p> }
+        @if (searchComplete() && !availableInstruments().length) {
+          <p class="muted" role="status">{{instrumentMatches().length ? 'Matching stocks are already selected.' : 'No synced NSE stocks match this search.'}}</p>
+        }
+      </div>
       <form class="filters" (ngSubmit)="runReplay()" #replayForm="ngForm">
-        <mat-form-field appearance="outline" class="symbols">
-          <mat-label>NSE symbols</mat-label>
-          <input matInput name="symbols" [(ngModel)]="symbols" required>
-        </mat-form-field>
         <mat-form-field appearance="outline" class="date-range">
           <mat-label>Replay date range (IST)</mat-label>
           <mat-date-range-input [rangePicker]="replayPicker" [max]="maxDate">
@@ -33,15 +78,8 @@
           <mat-label>Slippage per side (bps)</mat-label>
           <input matInput type="number" name="slippage" [(ngModel)]="slippageBps" min="0" max="100" step="0.1" required>
         </mat-form-field>
-        <button mat-flat-button type="submit" [disabled]="busy() || job()?.status === 'RUNNING' || watchlistLoading() || replayForm.invalid">Run replay</button>
+        <button mat-flat-button type="submit" [disabled]="busy() || job()?.status === 'RUNNING' || watchlistLoading() || !symbols().length || replayForm.invalid">Run replay</button>
       </form>
-      @if (watchlistError()) {
-        <p class="muted">{{watchlistError()}} Enter NSE symbols or <button mat-button (click)="loadDefaults()">Retry</button></p>
-      } @else if (defaultSymbols().length) {
-        <button mat-button (click)="useDefaults()">Use Live Monitor defaults</button>
-      } @else if (!watchlistLoading()) {
-        <p class="muted">Enter NSE symbols or save defaults in Live Monitor.</p>
-      }
       <p class="muted">Slippage estimates a worse fill price. 3 bps is 0.03% per side, or about ₹0.60 per share round trip on a ₹1,000 stock if both fills incur it. Estimated charges are separate.</p>
       @if (job()?.message; as message) {
         <p role="status" [class.error]="job()?.status === 'FAILED'">{{message}}</p>

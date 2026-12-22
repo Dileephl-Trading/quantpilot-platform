@@ -25,9 +25,25 @@
   max-width: 295px;
 }
 
-.filters .symbols {
-  flex-basis: 230px;
-  max-width: 330px;
+.replay-symbols {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.replay-symbols h2,
+.replay-symbols p {
+  margin: 0;
+}
+
+.symbol-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  max-width: 38rem;
 }
 
 .results-heading {
@@ -64,5 +80,5 @@ summary {
 
 @media (max-width: 600px) {
   .filters mat-form-field { max-width: none; }
-  .filters .symbols, .filters .date-range { flex-basis: 100%; max-width: none; }
+  .filters .date-range { flex-basis: 100%; max-width: none; }
 }
