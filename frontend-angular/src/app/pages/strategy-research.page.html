@@ -9,29 +9,40 @@
 @switch (mode()) {
   @case ('replay') {
     <section class="panel">
-      <form class="filters" (ngSubmit)="runReplay()">
+      <form class="filters" (ngSubmit)="runReplay()" #replayForm="ngForm">
         <mat-form-field appearance="outline" class="symbols">
           <mat-label>NSE symbols</mat-label>
           <input matInput name="symbols" [(ngModel)]="symbols" required>
         </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>From (IST)</mat-label>
-          <input matInput type="date" name="from" [(ngModel)]="from" [max]="maxDate" required>
+        <mat-form-field appearance="outline" class="date-range">
+          <mat-label>Replay date range (IST)</mat-label>
+          <mat-date-range-input [rangePicker]="replayPicker" [max]="maxDate">
+            <input matStartDate name="from" [(ngModel)]="from" aria-label="From (IST)" placeholder="From" required>
+            <input matEndDate name="to" [(ngModel)]="to" aria-label="To (IST)" placeholder="To" required>
+          </mat-date-range-input>
+          <mat-datepicker-toggle matSuffix [for]="replayPicker"></mat-datepicker-toggle>
+          <mat-date-range-picker #replayPicker></mat-date-range-picker>
         </mat-form-field>
         <mat-form-field appearance="outline">
-          <mat-label>To (IST)</mat-label>
-          <input matInput type="date" name="to" [(ngModel)]="to" [max]="maxDate" required>
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Validation starts (IST)</mat-label>
-          <input matInput type="date" name="validationFrom" [(ngModel)]="validationFrom" [min]="from" [max]="to" required>
+          <mat-label>Validation starts (optional)</mat-label>
+          <input matInput [matDatepicker]="validationPicker" name="validationFrom" [(ngModel)]="validationFrom" [min]="from" [max]="to">
+          <mat-datepicker-toggle matSuffix [for]="validationPicker"></mat-datepicker-toggle>
+          <mat-datepicker #validationPicker></mat-datepicker>
         </mat-form-field>
         <mat-form-field appearance="outline">
           <mat-label>Slippage per side (bps)</mat-label>
-          <input matInput type="number" name="slippage" [(ngModel)]="slippageBps" min="0" max="100" step="0.1">
+          <input matInput type="number" name="slippage" [(ngModel)]="slippageBps" min="0" max="100" step="0.1" required>
         </mat-form-field>
-        <button mat-flat-button type="submit" [disabled]="busy() || job()?.status === 'RUNNING' || !symbols || !from || !to || !validationFrom">Run replay</button>
+        <button mat-flat-button type="submit" [disabled]="busy() || job()?.status === 'RUNNING' || watchlistLoading() || replayForm.invalid">Run replay</button>
       </form>
+      @if (watchlistError()) {
+        <p class="muted">{{watchlistError()}} Enter NSE symbols or <button mat-button (click)="loadDefaults()">Retry</button></p>
+      } @else if (defaultSymbols().length) {
+        <button mat-button (click)="useDefaults()">Use Live Monitor defaults</button>
+      } @else if (!watchlistLoading()) {
+        <p class="muted">Enter NSE symbols or save defaults in Live Monitor.</p>
+      }
+      <p class="muted">Slippage estimates a worse fill price. 3 bps is 0.03% per side, or about ₹0.60 per share round trip on a ₹1,000 stock if both fills incur it. Estimated charges are separate.</p>
       @if (job()?.message; as message) {
         <p role="status" [class.error]="job()?.status === 'FAILED'">{{message}}</p>
       } @else {
@@ -43,13 +54,16 @@
         <div class="results-heading">
           <div>
             <h2>Strategy comparison</h2>
-            <p class="muted">{{report.request.symbols.join(', ')}} · {{report.request.from}} to {{report.request.to}} · Validation from {{report.request.validationFrom}}</p>
+            <p class="muted">{{report.request.symbols.join(', ')}} · {{report.request.from}} to {{report.request.to}} @if (report.request.validationFrom) { · Validation from {{report.request.validationFrom}} }</p>
           </div>
           <mat-form-field appearance="outline">
             <mat-label>Results period</mat-label>
             <mat-select [(ngModel)]="period">
-              <mat-option value="validation">Validation</mat-option>
-              <mat-option value="development">Development</mat-option>
+              <mat-option value="fullRange">Full date range</mat-option>
+              @if (report.request.validationFrom) {
+                <mat-option value="validation">Validation</mat-option>
+                <mat-option value="development">Development</mat-option>
+              }
             </mat-select>
           </mat-form-field>
         </div>
@@ -60,7 +74,7 @@
           <table class="data-table">
             <thead><tr>
               <th scope="col">Strategy</th><th scope="col" class="number">Sessions</th><th scope="col" class="number">Candidates</th><th scope="col" class="number">Trades</th>
-              <th scope="col" class="number">Win rate</th><th scope="col" class="number">Net P&amp;L</th><th scope="col" class="number">Net / trade</th>
+              <th scope="col" class="number">Win rate</th><th scope="col" class="number">Profit on winners</th><th scope="col" class="number">Loss on losers</th><th scope="col" class="number">Net P&amp;L</th><th scope="col" class="number">Net / trade</th>
               <th scope="col" class="number">Net / session</th><th scope="col" class="number">Drawdown</th><th scope="col" class="number">Worst session</th><th scope="col" class="number">Early stops</th>
             </tr></thead>
             <tbody>
@@ -69,6 +83,12 @@
                 <tr>
                   <th scope="row">
                     {{strategyNames[row.strategy] || row.strategy}}
+                    @if (strategyRules[row.strategy]; as rule) {
+                      <details>
+                        <summary>Entry rule</summary>
+                        <div>{{rule}}</div>
+                      </details>
+                    }
                     @if (result.trades) {
                       <details>
                         <summary>By side and sector</summary>
@@ -84,6 +104,8 @@
                   </th>
                   <td class="number">{{result.sessions}}</td><td class="number">{{result.candidates | number}}</td><td class="number">{{result.trades | number}}</td>
                   <td class="number">{{result.trades ? ((result.wins / result.trades * 100 | number:'1.1-1') + '%') : '—'}}</td>
+                  <td class="number">{{result.winningTradesPnl | currency:'INR':'symbol':'1.2-2'}}</td>
+                  <td class="number" [class.error]="result.losingTradesPnl < 0">{{result.losingTradesPnl | currency:'INR':'symbol':'1.2-2'}}</td>
                   <td class="number" [class.error]="result.netPnl < 0">{{result.netPnl | currency:'INR':'symbol':'1.2-2'}}</td>
                   <td class="number">{{result.netPerTrade | currency:'INR':'symbol':'1.2-2'}}</td>
                   <td class="number">{{result.netPerSession | currency:'INR':'symbol':'1.2-2'}}</td>
@@ -104,16 +126,18 @@
   }
   @case ('volume') {
     <section class="panel">
-      <form class="filters" (ngSubmit)="compareVolume()">
+      <form class="filters" (ngSubmit)="compareVolume()" #auditForm="ngForm">
         <mat-form-field appearance="outline">
           <mat-label>NSE symbol</mat-label>
           <input matInput name="symbol" [(ngModel)]="auditSymbol" required>
         </mat-form-field>
         <mat-form-field appearance="outline">
           <mat-label>Trading date (IST)</mat-label>
-          <input matInput type="date" name="auditDate" [(ngModel)]="auditDate" [min]="firstAuditDate" [max]="today" required>
+          <input matInput [matDatepicker]="auditPicker" name="auditDate" [(ngModel)]="auditDate" [min]="firstAuditDate" [max]="today" required>
+          <mat-datepicker-toggle matSuffix [for]="auditPicker"></mat-datepicker-toggle>
+          <mat-datepicker #auditPicker></mat-datepicker>
         </mat-form-field>
-        <button mat-flat-button type="submit" [disabled]="busy() || !auditSymbol || !auditDate">Compare candles</button>
+        <button mat-flat-button type="submit" [disabled]="busy() || auditForm.invalid">Compare candles</button>
       </form>
     </section>
     @if (audit(); as result) {

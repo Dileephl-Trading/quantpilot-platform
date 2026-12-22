@@ -3,12 +3,15 @@ import { Component, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { provideNativeDateAdapter } from '@angular/material/core';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { timer } from 'rxjs';
 import { istTradingDate } from '../components/trading-date-picker.component';
 import { ApiService } from '../core/api.service';
+import { WatchSymbol } from '../models/overview';
 
 interface Breakdown { name: string; trades: number; netPnl: number; }
 interface Metrics {
@@ -16,6 +19,8 @@ interface Metrics {
   candidates: number;
   trades: number;
   wins: number;
+  winningTradesPnl: number;
+  losingTradesPnl: number;
   netPnl: number;
   netPerTrade: number;
   netPerSession: number;
@@ -28,8 +33,8 @@ interface Metrics {
 }
 
 interface Report {
-  request: { symbols: string[]; from: string; to: string; validationFrom: string; slippageBps: number; };
-  strategies: { strategy: string; development: Metrics; validation: Metrics; }[];
+  request: { symbols: string[]; from: string; to: string; validationFrom: string | null; slippageBps: number; };
+  strategies: { strategy: string; development: Metrics; validation: Metrics; fullRange: Metrics; }[];
   missingMinuteBars: number;
   symbolsWithNoData: number;
   assumptions: string[];
@@ -61,17 +66,39 @@ interface PaperStatus {
 }
 
 const strategyNames: Record<string, string> = {
-  CURRENT_SCANNER: 'Current scanner',
+  CURRENT_SCANNER: 'Raw scanner breakout',
   FRESH_BREAKOUT: 'Fresh breakout',
-  CONFIRMED_RETEST: 'Confirmed retest',
+  CONFIRMED_RETEST: 'Confirmed retest (live baseline)',
   VWAP_PULLBACK: 'VWAP pullback (long)',
   TIME_MATCHED_VOLUME: 'Fresh + time-matched volume',
   SECTOR_RANKED: 'Fresh + volume + sector rank',
-  FAILED_BREAKOUT_REVERSAL: 'Failed breakout reversal'
+  FAILED_BREAKOUT_REVERSAL: 'Failed breakout reversal',
+  DONCHIAN_BREAKOUT: '12-bar channel breakout',
+  VWAP_CROSSOVER: 'Session VWAP crossover',
+  INSIDE_BAR_BREAKOUT: 'Inside-bar breakout',
+  EMA_CROSSOVER: '9/20 EMA crossover',
+  RSI_RECOVERY: '14-bar RSI recovery'
+};
+
+
+const strategyRules: Record<string, string> = {
+  CURRENT_SCANNER: 'Opening-range breakout with VWAP and recent-volume confirmation.',
+  FRESH_BREAKOUT: 'Takes a fresh break with a strong close near the opening-range level.',
+  CONFIRMED_RETEST: 'Waits for a later bar to retest the breakout level and close back in the breakout direction.',
+  VWAP_PULLBACK: 'Looks for a higher low near rising VWAP and targets the prior swing high.',
+  TIME_MATCHED_VOLUME: 'Confirms a fresh break with volume from the same time of day on prior sessions.',
+  SECTOR_RANKED: 'Ranks time-matched volume breakouts against peers in the same sector.',
+  FAILED_BREAKOUT_REVERSAL: 'Trades a return inside the opening range toward VWAP after a failed breakout.',
+  DONCHIAN_BREAKOUT: 'Trades a close beyond the high or low of the previous 12 completed bars.',
+  VWAP_CROSSOVER: 'Trades when the close crosses session VWAP from one side to the other.',
+  INSIDE_BAR_BREAKOUT: 'Trades a close beyond a bar whose price range sits inside the preceding bar.',
+  EMA_CROSSOVER: 'Trades when the 9-bar EMA crosses the 20-bar EMA.',
+  RSI_RECOVERY: 'Trades when the 14-bar RSI moves back above 30 or below 70.'
 };
 
 @Component({
-  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, CurrencyPipe, DatePipe, DecimalPipe],
+  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatDatepickerModule, CurrencyPipe, DatePipe, DecimalPipe],
+  providers: [provideNativeDateAdapter()],
   templateUrl: './strategy-research.page.html',
   styleUrl: './strategy-research.page.scss'
 })
@@ -83,22 +110,27 @@ export class StrategyResearchPage {
   readonly paper = signal<PaperStatus | null>(null);
   readonly busy = signal(false);
   readonly error = signal('');
-  readonly maxDate = this.daysAgo(1);
-  readonly firstAuditDate = this.daysAgo(6);
-  readonly today = istTradingDate();
+  readonly maxDate = this.pickerDate(this.daysAgo(1));
+  readonly firstAuditDate = this.pickerDate(this.daysAgo(6));
+  readonly today = this.pickerDate(istTradingDate());
+  readonly watchlistLoading = signal(true);
+  readonly watchlistError = signal('');
+  readonly defaultSymbols = signal<string[]>([]);
   readonly strategyNames = strategyNames;
+  readonly strategyRules = strategyRules;
 
-  symbols = 'HDFCBANK, ICICIBANK, AXISBANK, SBIN';
-  from = this.daysAgo(90);
-  to = this.maxDate;
-  validationFrom = this.daysAgo(30);
+  symbols = '';
+  from: Date | null = this.pickerDate(this.daysAgo(90));
+  to: Date | null = this.maxDate;
+  validationFrom: Date | null = null;
   slippageBps = 3;
-  period: 'development' | 'validation' = 'validation';
-  auditSymbol = 'HDFCBANK';
-  auditDate = this.today;
+  period: 'fullRange' | 'development' | 'validation' = 'fullRange';
+  auditSymbol = '';
+  auditDate: Date | null = this.today;
 
   constructor() {
     void this.refresh();
+    void this.loadDefaults();
     timer(5000, 5000).pipe(takeUntilDestroyed()).subscribe(() => {
       if (this.mode() === 'paper' || this.job()?.status === 'RUNNING') void this.refresh();
     });
@@ -110,18 +142,43 @@ export class StrategyResearchPage {
     if (mode !== 'volume') void this.refresh();
   }
 
+  async loadDefaults() {
+    this.watchlistLoading.set(true);
+    this.watchlistError.set('');
+    try {
+      const defaults = await this.api.request<WatchSymbol[]>('live-market/watchlist/defaults');
+      this.defaultSymbols.set(defaults.map(row => row.symbol));
+      if (!this.symbols.trim()) this.useDefaults();
+      if (!this.auditSymbol) this.auditSymbol = this.defaultSymbols()[0] ?? '';
+    } catch {
+      this.watchlistError.set('Unable to load the saved Live Monitor symbols.');
+    } finally {
+      this.watchlistLoading.set(false);
+    }
+  }
+
+  useDefaults() {
+    this.symbols = this.defaultSymbols().join(', ');
+  }
+
   async runReplay() {
+    const from = this.dateKey(this.from);
+    const to = this.dateKey(this.to);
+    if (!from || !to) return;
     const symbols = this.symbols.split(/[\s,]+/).map(symbol => symbol.trim()).filter(Boolean);
     await this.run(async () => {
       this.job.set(await this.api.request<ReplayJob>('scanner/research/replay', 'POST', {
-        symbols, from: this.from, to: this.to, validationFrom: this.validationFrom, slippageBps: this.slippageBps
+        symbols, from, to, validationFrom: this.dateKey(this.validationFrom), slippageBps: this.slippageBps
       }));
+      this.period = 'fullRange';
     });
   }
 
   async compareVolume() {
+    const date = this.dateKey(this.auditDate);
+    if (!date) return;
     await this.run(async () => {
-      const params = new URLSearchParams({ symbol: this.auditSymbol, date: this.auditDate });
+      const params = new URLSearchParams({ symbol: this.auditSymbol, date });
       this.audit.set(await this.api.request<VolumeAudit>('scanner/research/volume?' + params));
     });
   }
@@ -152,6 +209,17 @@ export class StrategyResearchPage {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private pickerDate(isoDay: string): Date {
+    const [year, month, day] = isoDay.split('-').map(Number);
+    return new Date(year, month - 1, day);
+  }
+
+  private dateKey(day: Date | null): string | null {
+    if (!day || Number.isNaN(day.getTime())) return null;
+    return [day.getFullYear(), day.getMonth() + 1, day.getDate()]
+      .map((part, index) => String(part).padStart(index === 0 ? 4 : 2, '0')).join('-');
   }
 
   private daysAgo(days: number) {

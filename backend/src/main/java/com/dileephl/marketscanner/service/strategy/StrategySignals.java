@@ -91,6 +91,7 @@ final class StrategySignals {
         }
 
         addVwapPullback(candidates, symbol, history, signal.vwap(), retest.recentRange(), available);
+        addResearchCandidates(candidates, symbol, history, signal.vwap(), available);
 
         OrderSide cross = retest.freshCross();
         if (cross == null) return List.copyOf(candidates);
@@ -128,6 +129,126 @@ final class StrategySignals {
             }
         }
         return List.copyOf(candidates);
+    }
+
+    private void addResearchCandidates(
+            List<Candidate> candidates, String symbol, List<Candle> history, BigDecimal sessionVwap,
+            OffsetDateTime available) {
+        Candle current = history.getLast();
+        int size = history.size();
+        if (size < 3 || current.volume() == 0) return;
+        Candle previous = history.get(size - 2);
+        Candle older = history.get(size - 3);
+        if (!older.timestamp().plus(BAR).isEqual(previous.timestamp())
+                || !previous.timestamp().plus(BAR).isEqual(current.timestamp())) return;
+
+        BigDecimal recentLow = current.low().min(previous.low());
+        BigDecimal recentHigh = current.high().max(previous.high());
+        if (previous.high().compareTo(older.high()) < 0
+                && previous.low().compareTo(older.low()) > 0) {
+            addCross(candidates, StrategyVariant.INSIDE_BAR_BREAKOUT, symbol, history, available,
+                    outside(current.close(), previous.low(), previous.high()),
+                    previous.low(), previous.high());
+        }
+
+        var priorBars = history.subList(0, size - 1);
+        if (priorBars.stream().anyMatch(bar -> bar.volume() > 0)) {
+            BigDecimal priorVwap = SignalEngine.sessionVwap(priorBars);
+            addCross(candidates, StrategyVariant.VWAP_CROSSOVER, symbol, history, available,
+                    crossing(previous.close().compareTo(priorVwap), current.close().compareTo(sessionVwap)),
+                    recentLow, recentHigh);
+        }
+        if (contiguous(history, 13)) {
+            var channel = history.subList(size - 13, size - 1);
+            BigDecimal low = channel.stream().map(Candle::low).min(BigDecimal::compareTo).orElseThrow();
+            BigDecimal high = channel.stream().map(Candle::high).max(BigDecimal::compareTo).orElseThrow();
+            addCross(candidates, StrategyVariant.DONCHIAN_BREAKOUT, symbol, history, available,
+                    outside(current.close(), low, high), recentLow, recentHigh);
+        }
+        if (contiguous(history, 16)) {
+            BigDecimal priorRsi = rsi(history, size - 1);
+            BigDecimal currentRsi = rsi(history, size);
+            BigDecimal oversold = BigDecimal.valueOf(30);
+            BigDecimal overbought = BigDecimal.valueOf(70);
+            OrderSide recovery = priorRsi.compareTo(oversold) <= 0 && currentRsi.compareTo(oversold) > 0
+                    ? OrderSide.BUY
+                    : priorRsi.compareTo(overbought) >= 0 && currentRsi.compareTo(overbought) < 0
+                            ? OrderSide.SELL : null;
+            addCross(candidates, StrategyVariant.RSI_RECOVERY, symbol, history, available,
+                    recovery, recentLow, recentHigh);
+        }
+        if (contiguous(history, 21)) {
+            int first = size - 1;
+            while (first > 0
+                    && history.get(first - 1).timestamp().plus(BAR).isEqual(history.get(first).timestamp())) {
+                first--;
+            }
+            var series = history.subList(first, size - 1);
+            BigDecimal fast = ema(series, 9);
+            BigDecimal slow = ema(series, 20);
+            addCross(candidates, StrategyVariant.EMA_CROSSOVER, symbol, history, available,
+                    crossing(fast.compareTo(slow),
+                            emaStep(fast, current.close(), 9).compareTo(emaStep(slow, current.close(), 20))),
+                    recentLow, recentHigh);
+        }
+    }
+
+    private void addCross(
+            List<Candidate> candidates, StrategyVariant variant, String symbol, List<Candle> history,
+            OffsetDateTime available, OrderSide side, BigDecimal low, BigDecimal high) {
+        if (side == null) return;
+        Candle current = history.getLast();
+        BigDecimal stop = side == OrderSide.BUY ? low : high;
+        if (side == OrderSide.BUY ? current.close().compareTo(stop) <= 0
+                : current.close().compareTo(stop) >= 0) return;
+        candidates.add(candidate(variant, symbol, side, current, stop, null, null,
+                BigDecimal.ZERO, history, available));
+    }
+
+    private boolean contiguous(List<Candle> history, int count) {
+        if (history.size() < count) return false;
+        Candle first = history.get(history.size() - count);
+        return first.timestamp().plus(BAR.multipliedBy(count - 1)).isEqual(history.getLast().timestamp());
+    }
+
+    private OrderSide outside(BigDecimal price, BigDecimal low, BigDecimal high) {
+        if (price.compareTo(high) > 0) return OrderSide.BUY;
+        if (price.compareTo(low) < 0) return OrderSide.SELL;
+        return null;
+    }
+
+    private OrderSide crossing(int before, int after) {
+        if (before <= 0 && after > 0) return OrderSide.BUY;
+        if (before >= 0 && after < 0) return OrderSide.SELL;
+        return null;
+    }
+
+    private BigDecimal ema(List<Candle> history, int period) {
+        BigDecimal average = history.subList(0, period).stream().map(Candle::close)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .divide(BigDecimal.valueOf(period), 8, RoundingMode.HALF_UP);
+        for (Candle candle : history.subList(period, history.size())) {
+            average = emaStep(average, candle.close(), period);
+        }
+        return average;
+    }
+
+    private BigDecimal emaStep(BigDecimal average, BigDecimal close, int period) {
+        return average.add(close.subtract(average).multiply(BigDecimal.TWO)
+                .divide(BigDecimal.valueOf(period + 1L), 8, RoundingMode.HALF_UP));
+    }
+
+    private BigDecimal rsi(List<Candle> history, int end) {
+        BigDecimal gains = BigDecimal.ZERO;
+        BigDecimal losses = BigDecimal.ZERO;
+        for (int i = end - 14; i < end; i++) {
+            BigDecimal change = history.get(i).close().subtract(history.get(i - 1).close());
+            gains = gains.add(change.max(BigDecimal.ZERO));
+            losses = losses.subtract(change.min(BigDecimal.ZERO));
+        }
+        BigDecimal total = gains.add(losses);
+        return total.signum() == 0 ? BigDecimal.valueOf(50)
+                : gains.movePointRight(2).divide(total, 8, RoundingMode.HALF_UP);
     }
 
     private void addVwapPullback(

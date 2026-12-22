@@ -26,13 +26,16 @@ public final class StrategyResearchView {
             int symbolsWithNoData,
             List<String> assumptions) {}
 
-    public record Comparison(StrategyVariant strategy, Metrics development, Metrics validation) {}
+    public record Comparison(
+            StrategyVariant strategy, Metrics development, Metrics validation, Metrics fullRange) {}
 
     public record Metrics(
             int sessions,
             int candidates,
             int trades,
             int wins,
+            BigDecimal winningTradesPnl,
+            BigDecimal losingTradesPnl,
             BigDecimal netPnl,
             BigDecimal netPerTrade,
             BigDecimal netPerSession,

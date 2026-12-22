@@ -198,6 +198,11 @@ class StrategyResearchTest {
         var trade = book.trades().getFirst();
         assertThat(trade.reason()).isEqualTo("STOP");
         assertThat(trade.netPnl()).isLessThan(trade.grossPnl());
+        var metrics = new StrategyMetrics();
+        metrics.add(book);
+        assertThat(metrics.view().winningTradesPnl()).isZero();
+        assertThat(metrics.view().losingTradesPnl()).isEqualByComparingTo(metrics.view().netPnl());
+        assertThat(metrics.view().losingTradesPnl()).isNegative();
 
         var expired = new StrategyBook(StrategyVariant.FRESH_BREAKOUT, settings());
         expired.offer(signal, signalTime);
@@ -247,7 +252,44 @@ class StrategyResearchTest {
         assertThat(result.development().trades()).isEqualTo(1);
         assertThat(result.validation().trades()).isEqualTo(1);
         assertThat(result.validation().netPnl()).isPositive();
+        assertThat(result.fullRange().sessions()).isEqualTo(2);
+        assertThat(result.fullRange().trades()).isEqualTo(2);
+        assertThat(result.fullRange().netPnl()).isEqualByComparingTo(
+                result.development().netPnl().add(result.validation().netPnl()));
+        assertThat(result.fullRange().winningTradesPnl()).isEqualByComparingTo(result.fullRange().netPnl());
+        assertThat(result.fullRange().losingTradesPnl()).isZero();
         assertThat(replay.report().missingMinuteBars()).isPositive();
+
+        var singleDay = new StrategyReplay(new Request(List.of("SBIN"), start, start, null, bd("1")), settings());
+        singleDay.acceptChunk(Map.of("SBIN", minutes));
+        var singleDayResult = singleDay.report().strategies().getFirst();
+        assertThat(singleDayResult.fullRange().sessions()).isOne();
+        assertThat(singleDayResult.fullRange().netPnl()).isEqualByComparingTo(result.development().netPnl());
+        assertThat(singleDayResult.validation().sessions()).isZero();
+    }
+
+    @Test
+    void channelBreakoutUsesOnlyPreviousBarsAndWaitsForTheSignalBarToComplete() {
+        var history = opening();
+        for (int slot = 5; slot < 12; slot++) {
+            history.add(bar(slot, "100", "100.5", "99.5", "100", 100));
+        }
+        var rules = new StrategySignals(settings(), new TimeMatchedVolume());
+        assertThat(variants(rules.evaluate("SBIN", history)))
+                .doesNotContain(StrategyVariant.DONCHIAN_BREAKOUT);
+
+        history.add(bar(12, "100", "103", "99.75", "102.5", 250));
+        assertThat(rules.evaluate("SBIN", history).stream()
+                .filter(candidate -> candidate.variant() == StrategyVariant.DONCHIAN_BREAKOUT)
+                .toList()).singleElement().satisfies(candidate -> {
+                    assertThat(candidate.side()).isEqualTo(OrderSide.BUY);
+                    assertThat(candidate.at()).isEqualTo(OPEN.plusMinutes(65));
+                    assertThat(candidate.stop()).isEqualByComparingTo("99.5");
+                });
+
+        history.remove(10);
+        assertThat(variants(rules.evaluate("SBIN", history)))
+                .doesNotContain(StrategyVariant.DONCHIAN_BREAKOUT);
     }
 
     @Test

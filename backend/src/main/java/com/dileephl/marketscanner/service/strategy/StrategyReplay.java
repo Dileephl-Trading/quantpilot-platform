@@ -27,6 +27,8 @@ final class StrategyReplay {
             new EnumMap<>(StrategyVariant.class);
     private final Map<StrategyVariant, StrategyMetrics> validation =
             new EnumMap<>(StrategyVariant.class);
+    private final Map<StrategyVariant, StrategyMetrics> fullRange =
+            new EnumMap<>(StrategyVariant.class);
     private final Set<String> symbolsSeen = new HashSet<>();
     private int missingMinuteBars;
 
@@ -36,6 +38,7 @@ final class StrategyReplay {
         for (StrategyVariant variant : StrategyVariant.values()) {
             development.put(variant, new StrategyMetrics());
             validation.put(variant, new StrategyMetrics());
+            fullRange.put(variant, new StrategyMetrics());
         }
     }
 
@@ -122,8 +125,14 @@ final class StrategyReplay {
         }
         if (!measured) return;
         day.finish(last);
-        var result = date.isBefore(request.validationFrom()) ? development : validation;
-        result.forEach((variant, metrics) -> metrics.add(day.book(variant)));
+        var result = request.validationFrom() == null || date.isBefore(request.validationFrom())
+                ? development : validation;
+        result.forEach(
+                (variant, metrics) -> {
+                    var book = day.book(variant);
+                    metrics.add(book);
+                    fullRange.get(variant).add(book);
+                });
     }
 
     private Candle combine(OffsetDateTime bucket, Candle previous, Candle next) {
@@ -157,7 +166,8 @@ final class StrategyReplay {
                                         new Comparison(
                                                 variant,
                                                 development.get(variant).view(),
-                                                validation.get(variant).view()))
+                                                validation.get(variant).view(),
+                                                fullRange.get(variant).view()))
                         .toList();
         return new Report(
                 request,
@@ -193,6 +203,10 @@ final class StrategyReplay {
                                 + " Historical fee changes and broker rounding can differ.",
                         "Sector rank uses returns of other selected stocks in the same sector over"
                                 + " the same three-bar window.",
+                        "Raw scanner breakout models the indicator signal before the live retest"
+                                + " gate. Confirmed retest is the closest replay to live qualification.",
+                        "The five-minute research strategies use independent books. Profit and"
+                                + " loss sum the net outcomes of winning and losing closed trades.",
                         "Drawdown uses end-of-session equity. Each period counts sessions with"
                                 + " data, including sessions with zero trades."));
     }

@@ -16,6 +16,8 @@ final class StrategyMetrics {
     private int wins;
     private int earlyStops;
     private int missingExits;
+    private BigDecimal winningTradesPnl = BigDecimal.ZERO;
+    private BigDecimal losingTradesPnl = BigDecimal.ZERO;
     private BigDecimal net = BigDecimal.ZERO;
     private BigDecimal peak = BigDecimal.ZERO;
     private BigDecimal drawdown = BigDecimal.ZERO;
@@ -29,7 +31,12 @@ final class StrategyMetrics {
         for (Trade trade : book.trades()) {
             sessionNet = sessionNet.add(trade.netPnl());
             trades++;
-            if (trade.netPnl().signum() > 0) wins++;
+            if (trade.netPnl().signum() > 0) {
+                wins++;
+                winningTradesPnl = winningTradesPnl.add(trade.netPnl());
+            } else if (trade.netPnl().signum() < 0) {
+                losingTradesPnl = losingTradesPnl.add(trade.netPnl());
+            }
             if (trade.reason().equals("DATA_ENDED")) missingExits++;
             if (trade.reason().equals("STOP")
                     && !trade.exitedAt().isAfter(trade.enteredAt().plusMinutes(10))) earlyStops++;
@@ -49,6 +56,8 @@ final class StrategyMetrics {
                 candidates,
                 trades,
                 wins,
+                money(winningTradesPnl),
+                money(losingTradesPnl),
                 money(net),
                 average(trades),
                 average(sessions),

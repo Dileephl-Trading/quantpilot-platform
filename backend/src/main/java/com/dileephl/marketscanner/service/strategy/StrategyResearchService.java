@@ -1,6 +1,7 @@
 package com.dileephl.marketscanner.service.strategy;
 
 import com.dileephl.marketscanner.config.AutomatedExecutionProperties;
+import com.dileephl.marketscanner.config.KiteConnectProperties;
 import com.dileephl.marketscanner.config.MarketSessionProperties;
 import com.dileephl.marketscanner.config.ScannerProperties;
 import com.dileephl.marketscanner.dto.StrategyResearchView.Job;
@@ -43,7 +44,7 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class StrategyResearchService {
-    private static final int MAX_SYMBOLS = 16;
+    private static final int MIN_SYMBOL_LIMIT = 16;
     private static final int CHUNK_DAYS = 21;
     private static final int WARMUP_DAYS = 40;
     private static final int MAX_DAYS = 366;
@@ -56,6 +57,7 @@ public class StrategyResearchService {
     private final ScannerProperties scanner;
     private final MarketSessionProperties session;
     private final AutomatedExecutionProperties execution;
+    private final KiteConnectProperties kite;
     private final ExecutorService worker =
             Executors.newSingleThreadExecutor(
                     task -> {
@@ -72,7 +74,8 @@ public class StrategyResearchService {
             TradingProfileService profiles,
             ScannerProperties scanner,
             MarketSessionProperties session,
-            AutomatedExecutionProperties execution) {
+            AutomatedExecutionProperties execution,
+            KiteConnectProperties kite) {
         this.marketData = marketData;
         this.instruments = instruments;
         this.liveCandles = liveCandles;
@@ -80,6 +83,7 @@ public class StrategyResearchService {
         this.scanner = scanner;
         this.session = session;
         this.execution = execution;
+        this.kite = kite;
     }
 
     public synchronized Job start(Request input) {
@@ -157,15 +161,15 @@ public class StrategyResearchService {
             }
             var report = replay.report();
             var first = report.strategies().getFirst();
-            if (first.development().sessions() == 0 || first.validation().sessions() == 0) {
-                job =
-                        new Job(
-                                "FAILED",
-                                "Kite returned no sessions in one of the two date ranges",
-                                report);
+            if (first.fullRange().sessions() == 0) {
+                job = new Job("FAILED", "Kite returned no sessions for the selected date range", null);
                 return;
             }
-            job = new Job("COMPLETE", null, report);
+            boolean emptySplit = request.validationFrom() != null
+                    && (first.development().sessions() == 0 || first.validation().sessions() == 0);
+            job = new Job("COMPLETE",
+                    emptySplit ? "One side of the validation split has no candle data" : null,
+                    report);
         } catch (IllegalArgumentException | IllegalStateException error) {
             job = new Job("FAILED", error.getMessage(), null);
         } catch (RuntimeException error) {
@@ -260,25 +264,26 @@ public class StrategyResearchService {
     }
 
     private Request validate(Request input) {
-        if (input == null
-                || input.symbols() == null
-                || input.symbols().isEmpty()
-                || input.symbols().size() > MAX_SYMBOLS) {
+        List<String> symbols = input == null || input.symbols() == null
+                ? List.of()
+                : input.symbols().stream().map(this::normalizeSymbol).distinct().toList();
+        int maxSymbols = Math.max(MIN_SYMBOL_LIMIT, kite.getMaxLiveInstruments());
+        if (symbols.isEmpty() || symbols.size() > maxSymbols) {
             throw new IllegalArgumentException(
-                    "Enter between 1 and " + MAX_SYMBOLS + " NSE symbols");
+                    "Enter between 1 and " + maxSymbols + " NSE symbols");
         }
-        List<String> symbols =
-                input.symbols().stream().map(this::normalizeSymbol).distinct().toList();
         LocalDate today = LocalDate.now(ZoneId.of(session.getZoneId()));
         if (input.from() == null
                 || input.to() == null
-                || input.validationFrom() == null
                 || !input.to().isBefore(today)
-                || !input.validationFrom().isAfter(input.from())
-                || input.validationFrom().isAfter(input.to())
+                || input.to().isBefore(input.from())
                 || ChronoUnit.DAYS.between(input.from(), input.to()) >= MAX_DAYS) {
-            throw new IllegalArgumentException(
-                    "Use up to " + MAX_DAYS + " past calendar days with a later validation start");
+            throw new IllegalArgumentException("Select up to " + MAX_DAYS + " past calendar days");
+        }
+        if (input.validationFrom() != null
+                && (!input.validationFrom().isAfter(input.from())
+                        || input.validationFrom().isAfter(input.to()))) {
+            throw new IllegalArgumentException("Validation must start after From and on or before To");
         }
         BigDecimal bps = input.slippageBps() == null ? BigDecimal.valueOf(3) : input.slippageBps();
         if (bps.signum() < 0 || bps.compareTo(BigDecimal.valueOf(100)) > 0) {

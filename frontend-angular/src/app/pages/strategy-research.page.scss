@@ -20,6 +20,11 @@
   max-width: 220px;
 }
 
+.filters .date-range {
+  flex-basis: 245px;
+  max-width: 295px;
+}
+
 .filters .symbols {
   flex-basis: 230px;
   max-width: 330px;
@@ -59,5 +64,5 @@ summary {
 
 @media (max-width: 600px) {
   .filters mat-form-field { max-width: none; }
-  .filters .symbols { flex-basis: 100%; max-width: none; }
+  .filters .symbols, .filters .date-range { flex-basis: 100%; max-width: none; }
 }
