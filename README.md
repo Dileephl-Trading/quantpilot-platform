@@ -159,6 +159,20 @@ Open **Scanner History → Strategy research** with Kite connected and NSE instr
 - **Volume audit** compares recorded live candles with Kite's historical bars for one symbol and date. Historical evaluations use the current scanner settings. Live candles use increments in Kite's session volume counter. The first candle after connecting is marked incomplete when coverage is partial, and the monitor attempts to restore that candle from historical data for later calculations.
 - **Live paper** starts a separate simulation against the watchlist's live bid and ask quotes. It loads prior Kite volume for the same-time comparison and uses the current profile's sizing limits. Strategy replay and paper positions are held in memory.
 
+### Short-horizon research replay
+
+A fixed 22-stock NSE watchlist was replayed on [public Upstox minute candles](https://huggingface.co/datasets/xxparthparekhxx/indian-stock-market-minute-data) from 14 November 2025 to 13 November 2026, using the data snapshot at revision `78b0166e`. The holdout ran from 1 August through 13 November 2026. Each strategy used a ₹50,000 reference account, ₹1,000 maximum modeled risk per trade, ₹2,000 daily risk budget, at most two trades per day, and one open position. The replay used the repository's default session times. Each slippage scenario independently simulated fills and fees.
+
+| Strategy | Holdout trades at 3 bps per side | Holdout net at 3 bps | Holdout net at 6 bps |
+| --- | ---: | ---: | ---: |
+| Confirmed Retest | 24 | −₹1,143 | −₹944 |
+| 5-minute Opening Range Breakout | 93 | +₹32 | −₹1,842 |
+| 5-minute Breakout + Opening Volume Top 5 | 87 | −₹7,784 | −₹10,177 |
+| Relative-Strength Continuation | 143 | −₹10,926 | −₹14,847 |
+| Price-Shock Reversal | 67 | −₹4,798 | −₹5,989 |
+
+The two short-horizon experiments lost money at both cost levels and in each holdout calendar month, including the partial November period. The unranked opening breakout lost about ₹2,184 at 3 bps after excluding its best holdout session. The results describe this basket and replay model. The basket was selected from a later watchlist, and minute candles approximate executable fills.
+
 ## Zerodha Kite Connect readiness
 
 The project contains a provider-neutral market-data boundary plus a Zerodha Kite implementation. Market data and broker execution are separate capabilities. Before obtaining Kite credentials, the **Market data** dashboard page reports `NOT_CONFIGURED` and makes no outbound request; broker routing remains locked by default.
