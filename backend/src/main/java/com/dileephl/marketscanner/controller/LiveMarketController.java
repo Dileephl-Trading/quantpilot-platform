@@ -6,6 +6,7 @@ import com.dileephl.marketscanner.dto.LiveSignalView;
 import com.dileephl.marketscanner.dto.LiveWatchlistView;
 import com.dileephl.marketscanner.dto.PagedResponse;
 import com.dileephl.marketscanner.dto.SignalVerificationView;
+import com.dileephl.marketscanner.dto.WatchAlertView;
 import com.dileephl.marketscanner.service.live.LiveMarketAutomationSupervisor;
 import com.dileephl.marketscanner.service.live.LiveMarketService;
 
@@ -106,8 +107,13 @@ public class LiveMarketController {
     }
 
     @GetMapping("/watch-alerts")
-    public ResponseEntity<List<LiveSignalView>> watchAlerts() {
+    public ResponseEntity<List<WatchAlertView>> watchAlerts() {
         return ResponseEntity.ok(liveMarketService.recentWatchAlerts());
+    }
+
+    @GetMapping("/manual-setups")
+    public ResponseEntity<List<WatchAlertView>> manualSetups() {
+        return ResponseEntity.ok(liveMarketService.recentManualSetups());
     }
 
     @GetMapping("/signals/page")

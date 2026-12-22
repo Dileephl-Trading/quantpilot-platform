@@ -8,6 +8,7 @@ import com.dileephl.marketscanner.dto.LiveSignalView;
 import com.dileephl.marketscanner.dto.LiveWatchlistView;
 import com.dileephl.marketscanner.dto.PagedResponse;
 import com.dileephl.marketscanner.dto.SignalVerificationView;
+import com.dileephl.marketscanner.dto.WatchAlertView;
 import com.dileephl.marketscanner.dto.StrategyResearchView.PaperStatus;
 import com.dileephl.marketscanner.entity.LiveCandleEntity;
 import com.dileephl.marketscanner.entity.LiveSignalEntity;
@@ -80,6 +81,7 @@ public class LiveMarketService {
     private final SignalVerificationService verificationService;
     private final KiteConnectProperties kiteProperties;
     private final StrategyPaperService paper;
+    private final ManualSetupService manualSetups;
     private final OpeningRangeRetest retests = new OpeningRangeRetest();
     private final Map<Long, String> symbolsByToken = new HashMap<>();
     private final Map<String, List<Candle>> candlesBySymbol = new HashMap<>();
@@ -117,7 +119,8 @@ public class LiveMarketService {
             AutomatedExecutionService automatedExecution,
             SignalVerificationService verificationService,
             KiteConnectProperties kiteProperties,
-            StrategyPaperService paper) {
+            StrategyPaperService paper,
+            ManualSetupService manualSetups) {
         this.liveFeed = liveFeed;
         this.marketDataProvider = marketDataProvider;
         this.instrumentRepository = instrumentRepository;
@@ -131,6 +134,7 @@ public class LiveMarketService {
         this.verificationService = verificationService;
         this.kiteProperties = kiteProperties;
         this.paper = paper;
+        this.manualSetups = manualSetups;
         this.activeInterval = scannerProperties.getCandleInterval();
         this.aggregator = new FiveMinuteCandleAggregator(activeInterval.candleDuration());
     }
@@ -391,12 +395,14 @@ public class LiveMarketService {
         retests.reset();
         retestSettings = settings;
         partialBuckets.clear();
+        manualSetups.reset();
         for (WatchlistEntryEntity entry : entries) {
             long token = entry.getInstrumentToken();
             String symbol = entry.getSymbol();
             List<Candle> history = new ArrayList<>(startupHistory.get(token));
             symbolsByToken.put(token, symbol);
             candlesBySymbol.put(symbol, history);
+            manualSetups.seedSession(token, history);
             retests.restore(
                     symbol,
                     history,
@@ -434,6 +440,7 @@ public class LiveMarketService {
         retests.reset();
         partialBuckets.clear();
         aggregator.reset();
+        manualSetups.reset();
     }
 
     private LocalDate today() {
@@ -478,12 +485,20 @@ public class LiveMarketService {
     }
 
     @Transactional(readOnly = true)
-    public List<LiveSignalView> recentWatchAlerts() {
+    public List<WatchAlertView> recentWatchAlerts() {
         OffsetDateTime cutoff = OffsetDateTime.now(INDIA_OFFSET).minusMinutes(2);
-        return signalRepository.findByGeneratedAtAfterOrderByGeneratedAtDesc(cutoff).stream()
+        var rows = new ArrayList<>(manualSetups.since(cutoff, Integer.MAX_VALUE));
+        signalRepository.findByGeneratedAtAfterOrderByGeneratedAtDesc(cutoff).stream()
                 .filter(signal -> ACTIONABLE_EVALUATIONS.contains(signal.getSignalType()))
-                .map(LiveSignalView::from)
-                .toList();
+                .map(signal -> WatchAlertView.scanner(LiveSignalView.from(signal)))
+                .forEach(rows::add);
+        rows.sort(Comparator.comparing(WatchAlertView::generatedAt).reversed());
+        return rows;
+    }
+
+    @Transactional(readOnly = true)
+    public List<WatchAlertView> recentManualSetups() {
+        return manualSetups.since(today().atStartOfDay().atOffset(INDIA_OFFSET), 50);
     }
 
     @Transactional(readOnly = true)
@@ -603,6 +618,7 @@ public class LiveMarketService {
                 repairCandle(tick.instrumentToken(), symbol, uncovered, subscription);
             }
         }
+        manualSetups.onTick(symbol, tick);
         if (paper.enabled()) {
             try {
                 paper.quote(symbol, tick);
@@ -643,6 +659,7 @@ public class LiveMarketService {
         if (history.stream().anyMatch(existing -> existing.timestamp().isEqual(candle.timestamp())))
             return;
         history.add(candle);
+        manualSetups.onCompleted(instrumentToken, history, activeInterval);
         if (paper.enabled()) paper.addBar(symbol, candle);
         if (candleRepository.existsByProviderAndInstrumentTokenAndCandleStart(
                 liveFeed.providerName(), instrumentToken, candle.timestamp())) return;

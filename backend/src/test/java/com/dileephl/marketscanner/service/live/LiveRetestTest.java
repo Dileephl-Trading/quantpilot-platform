@@ -218,7 +218,8 @@ class LiveRetestTest {
                         execution,
                         verification,
                         new KiteConnectProperties(),
-                        mock(StrategyPaperService.class));
+                        mock(StrategyPaperService.class),
+                        mock(ManualSetupService.class));
         return new Monitor(live, feed, execution, verification);
     }
 

@@ -76,7 +76,8 @@ class LiveVolumeTest {
                         mock(AutomatedExecutionService.class),
                         mock(SignalVerificationService.class),
                         new KiteConnectProperties(),
-                        mock(StrategyPaperService.class));
+                        mock(StrategyPaperService.class),
+                        mock(ManualSetupService.class));
 
         try {
             live.start();

@@ -5,7 +5,7 @@ import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatPaginatorModule } from '@angular/material/paginator';
 import { ApiService } from '../core/api.service';
-import { WatchAlertsService } from '../core/watch-alerts.service';
+import { WatchAlertsService, WatchAlert, pullbackNames } from '../core/watch-alerts.service';
 import { IconComponent } from '../components/icon.component';
 import { Candle, LiveFeed } from '../models/overview';
 
@@ -27,6 +27,8 @@ interface Page<T> { items: T[]; totalElements: number; page: number; }
 export class ScannerPage {
   private readonly api = inject(ApiService);
   readonly watchAlerts = inject(WatchAlertsService);
+  readonly manualSetups = signal<WatchAlert[] | null>(null);
+  readonly pullbackNames = pullbackNames;
   readonly feed = signal<Feed | null>(null);
   readonly startup = signal<StartupStatus | null>(null);
   readonly startupSteps = computed(() => {
@@ -81,6 +83,7 @@ export class ScannerPage {
     try {
       const results = await Promise.allSettled([
         read<Feed>('status', value => this.feed.set(value)),
+        read<WatchAlert[]>('manual-setups', value => this.manualSetups.set(value)),
         read<StartupStatus>('startup-status', value => this.startup.set(value)),
         read<unknown[]>('watchlist', value => this.watchlistCount.set(value.length)),
         read<Page<Setup>>('signals/page?page=' + signalPage + '&pageSize=' + this.pageSize, value => this.signals.set(value)),
@@ -88,6 +91,20 @@ export class ScannerPage {
       ]);
       this.refreshError.set(results.flatMap(result => result.status === 'rejected' ? [String(result.reason?.message ?? result.reason)] : []).join(' · '));
     } finally { this.refreshing.set(false); }
+  }
+
+  entryStatus(row: WatchAlert) {
+    if (row.strategy === 'INTRADAY_PULLBACK' && Date.now() >= Date.parse(row.candleStart) + 10 * 60_000) {
+      return 'Expired';
+    }
+    const latest = this.feed()?.latestPrices?.[row.instrumentToken];
+    if (this.feed()?.state !== 'CONNECTED' || latest == null || row.entryLow == null || row.entryHigh == null) {
+      return 'Quote unavailable';
+    }
+    if (row.type === 'WATCH_LONG' ? latest > row.entryHigh : latest < row.entryLow) {
+      return 'SKIP — ENTRY PASSED';
+    }
+    return latest >= row.entryLow && latest <= row.entryHigh ? 'In range' : 'Outside range';
   }
 
   monitor(command: 'start' | 'stop') {

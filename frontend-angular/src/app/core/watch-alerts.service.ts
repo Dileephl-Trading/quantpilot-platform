@@ -2,18 +2,30 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { ApiService } from './api.service';
 
-interface WatchAlert {
+export interface WatchAlert {
   instrumentToken: number;
   symbol: string;
   type: 'WATCH_LONG' | 'WATCH_SHORT';
   candleStart: string;
+  generatedAt: string;
   referencePrice: number | null;
   invalidationReference: number | null;
+  strategy: string | null;
+  timeframe: string | null;
+  entryLow: number | null;
+  entryHigh: number | null;
+  targetPrice: number | null;
+  rewardToRisk: number | null;
 }
+
+export const pullbackNames: Record<string, string> = {
+  INTRADAY_PULLBACK: 'Intraday trend pullback',
+  SWING_PULLBACK: 'Daily swing pullback'
+};
 
 const preferenceKey = 'quantpilot:desktop-watch-alerts';
 const pollMs = 10_000;
-const price = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+const price = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 4 });
 
 @Injectable({ providedIn: 'root' })
 export class WatchAlertsService {
@@ -26,11 +38,12 @@ export class WatchAlertsService {
   readonly enabled = computed(() => this.optedIn() && this.permission() === 'granted');
   private readonly error = signal('');
   private readonly listening = signal(false);
+  private worker?: Promise<ServiceWorkerRegistration | null>;
   readonly message = computed(() => {
-    if (!this.supported) return 'Desktop alerts are unavailable in this browser.';
+    if (!this.supported) return 'Browser alerts are unavailable in this browser.';
     if (this.error()) return this.error();
     if (this.permission() === 'denied') return 'Allow notifications in your browser’s site settings to use alerts.';
-    if (this.enabled()) return this.listening() ? 'Desktop alerts are on.' : 'Connecting to the live signal feed…';
+    if (this.enabled()) return this.listening() ? 'Browser alerts are on.' : 'Connecting to the live signal feed…';
     return '';
   });
 
@@ -60,7 +73,7 @@ export class WatchAlertsService {
               const key = this.key(row);
               if (!announced.has(key)) {
                 announced.add(key);
-                this.show(row, key);
+                await this.show(row, key);
               }
             }
           }
@@ -93,7 +106,7 @@ export class WatchAlertsService {
       localStorage.setItem(preferenceKey, 'on');
       this.optedIn.set(true);
     } catch {
-      this.error.set('Could not enable desktop alerts in this browser.');
+      this.error.set('Could not enable browser alerts in this browser.');
     } finally {
       this.requesting.set(false);
     }
@@ -107,26 +120,50 @@ export class WatchAlertsService {
   }
 
   private key(row: WatchAlert) {
-    return `quantpilot:${row.instrumentToken}:${row.candleStart}:${row.type}`;
+    return `quantpilot:${row.instrumentToken}:${row.candleStart}:${row.type}:${row.strategy ?? 'scanner'}`;
   }
 
-  private show(row: WatchAlert, tag: string) {
-    const levels = [
-      row.referencePrice == null ? '' : `Signal price ${price.format(row.referencePrice)}`,
-      row.invalidationReference == null ? '' : `Invalidation ${price.format(row.invalidationReference)}`
-    ].filter(Boolean);
+  private async show(row: WatchAlert, tag: string) {
+    const levels = row.strategy && row.entryLow != null && row.entryHigh != null
+        && row.invalidationReference != null && row.targetPrice != null
+      ? [
+          `${pullbackNames[row.strategy] ?? row.strategy} (${row.timeframe})`,
+          `Entry ${price.format(row.entryLow)}–${price.format(row.entryHigh)}`,
+          `SL ${price.format(row.invalidationReference)}`,
+          `Target ${price.format(row.targetPrice)}`,
+          `Est. reward/risk ${row.rewardToRisk}:1`
+        ]
+      : [
+          'Scanner watch',
+          row.referencePrice == null ? '' : `Signal price ${price.format(row.referencePrice)}`,
+          row.invalidationReference == null ? '' : `Invalidation ${price.format(row.invalidationReference)}`
+        ];
+    const title = `${row.symbol} · ${row.type.replace('_', ' ')}`;
+    const options = { body: levels.filter(Boolean).join(' · '), tag };
     try {
-      const notification = new Notification(`${row.symbol} · ${row.type.replace('_', ' ')}`, {
-        body: levels.join(' · '),
-        tag
-      });
+      if ('serviceWorker' in navigator) {
+        this.worker ??= navigator.serviceWorker.register('/watch-notifications.js')
+          .then(registration => registration.active ? registration : navigator.serviceWorker.ready)
+          .catch(() => {
+            this.worker = undefined;
+            return null;
+          });
+        const worker = await this.worker;
+        if (!this.api.authenticated() || !this.enabled()) return;
+        if (worker) {
+          await worker.showNotification(title, options);
+          return;
+        }
+      }
+      if (!this.api.authenticated() || !this.enabled()) return;
+      const notification = new Notification(title, options);
       notification.onclick = () => {
         window.focus();
         void this.router.navigateByUrl('/live-monitor');
         notification.close();
       };
     } catch {
-      this.error.set('This browser could not display a desktop alert.');
+      this.error.set('This browser could not display a watch alert.');
     }
   }
 }

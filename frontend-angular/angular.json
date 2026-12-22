@@ -16,7 +16,8 @@
               "src/styles.scss"
             ],
             "assets": [
-              { "glob": "favicon.svg", "input": "src", "output": "/" }
+              { "glob": "favicon.svg", "input": "src", "output": "/" },
+              { "glob": "watch-notifications.js", "input": "src", "output": "/" }
             ],
             "outputPath": "dist/quantpilot",
             "optimization": {

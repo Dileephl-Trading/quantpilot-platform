@@ -141,7 +141,8 @@ class DefaultWatchlistTest {
                 mock(AutomatedExecutionService.class),
                 mock(SignalVerificationService.class),
                 kite,
-                mock(StrategyPaperService.class));
+                mock(StrategyPaperService.class),
+                mock(ManualSetupService.class));
     }
 
     private MarketInstrumentEntity instrument(long token, String symbol) {
