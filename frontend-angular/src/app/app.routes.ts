@@ -44,13 +44,15 @@ export const routes: Routes = [
     data: { label: 'Scanner History views', tabs: [
       { path: 'trade-setups', label: 'Trade setups' },
       { path: 'candle-evaluations', label: 'Candle evaluations' },
-      { path: 'strategy-research', label: 'Strategy research' }
+      { path: 'strategy-research', label: 'Strategy research' },
+      { path: 'monthly-momentum', label: 'Monthly momentum' }
     ] },
     children: [
       { path: '', redirectTo: 'trade-setups', pathMatch: 'full' },
       { path: 'trade-setups', loadComponent: () => import('./pages/signals.page').then(m => m.SignalsPage) },
       { path: 'candle-evaluations', loadComponent: () => import('./pages/candle-evaluations.page').then(m => m.CandleEvaluationsPage) },
       { path: 'strategy-research', loadComponent: () => import('./pages/strategy-research.page').then(m => m.StrategyResearchPage) },
+      { path: 'monthly-momentum', loadComponent: () => import('./pages/momentum-paper.page').then(m => m.MomentumPaperPage) },
       { path: 'setups', pathMatch: 'full', redirectTo: forwardTo('/scanner-history/trade-setups') },
       { path: 'candles', pathMatch: 'full', redirectTo: forwardTo('/scanner-history/candle-evaluations') }
     ]
