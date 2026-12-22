@@ -63,18 +63,40 @@ final class StrategyBook {
     }
 
     void onOpen(String symbol, OffsetDateTime time, BigDecimal bid, BigDecimal ask) {
-        var position = positions.get(symbol);
-        if (position != null) {
-            BigDecimal exit = position.side() == OrderSide.BUY ? bid : ask;
-            if (!time.toLocalTime().isBefore(settings.squareOff())) {
-                close(position, time, adverse(exit, opposite(position.side())), "SQUARE_OFF");
-            } else if (stopHit(position, exit)) {
-                close(position, time, adverse(exit, opposite(position.side())), "STOP");
-            } else if (targetHit(position, exit)) {
-                close(position, time, position.target(), "TARGET");
+        exitAtOpen(symbol, time, bid, ask);
+        enterAtOpen(symbol, time, bid, ask);
+    }
+
+    void onShortHorizonOpen(Map<String, Candle> quotes, OffsetDateTime time) {
+        quotes.forEach((symbol, minute) -> {
+            if (minute.volume() > 0) exitAtOpen(symbol, time, minute.open(), minute.open());
+        });
+        // Open fills share a timestamp, so resolve limited capacity in signal strength order.
+        for (String symbol : List.copyOf(pending.keySet())) {
+            Candle minute = quotes.get(symbol);
+            if (minute != null && minute.volume() > 0) {
+                enterAtOpen(symbol, time, minute.open(), minute.open());
             }
         }
+    }
 
+    private void exitAtOpen(String symbol, OffsetDateTime time, BigDecimal bid, BigDecimal ask) {
+        var position = positions.get(symbol);
+        if (position == null) return;
+        BigDecimal exit = position.side() == OrderSide.BUY ? bid : ask;
+        if (!time.toLocalTime().isBefore(settings.squareOff())) {
+            close(position, time, adverse(exit, opposite(position.side())), "SQUARE_OFF");
+        } else if (stopHit(position, exit)) {
+            close(position, time, adverse(exit, opposite(position.side())), "STOP");
+        } else if (targetHit(position, exit)) {
+            close(position, time, position.target(), "TARGET");
+        } else if (variant.shortHorizon()
+                && !time.isBefore(position.enteredAt().plusMinutes(variant.holdingMinutes()))) {
+            close(position, time, adverse(exit, opposite(position.side())), "TIME_EXIT");
+        }
+    }
+
+    private void enterAtOpen(String symbol, OffsetDateTime time, BigDecimal bid, BigDecimal ask) {
         var entry = pending.get(symbol);
         if (entry == null || !time.isBefore(entry.expiry())) return;
         Candidate candidate = entry.candidate();
@@ -112,7 +134,8 @@ final class StrategyBook {
     private void tryFill(Candidate candidate, OffsetDateTime time, BigDecimal rawPrice, BigDecimal spread) {
         if (!baseline() && (!entryWindow(time) || !capacity(time, false))) return;
         BigDecimal entryPrice = adverse(rawPrice, candidate.side());
-        if (!variant.openingRangeBreakout() && !crossesLimit(candidate, entryPrice)) return;
+        if (!variant.openingRangeBreakout() && !variant.shortHorizon()
+                && !crossesLimit(candidate, entryPrice)) return;
         String symbol = candidate.symbol();
         BigDecimal nominalRisk = entryPrice.subtract(candidate.stop()).abs();
         if (candidate.maxDistance() != null
@@ -138,6 +161,12 @@ final class StrategyBook {
         if (target.signum() <= 0
                 || (candidate.side() == OrderSide.BUY && target.compareTo(entryPrice) <= 0)
                 || (candidate.side() == OrderSide.SELL && target.compareTo(entryPrice) >= 0)) {
+            pending.remove(symbol);
+            return;
+        }
+        if (variant.shortHorizon()
+                && entryPrice.subtract(target).abs().multiply(BigDecimal.valueOf(quantity))
+                        .compareTo(IntradayTradeEconomics.estimatedCharges(entryPrice, target, candidate.side(), quantity)) <= 0) {
             pending.remove(symbol);
             return;
         }

@@ -361,6 +361,110 @@ class StrategyResearchTest {
     }
 
     @Test
+    void relativeStrengthNeedsACompleteWatchlistWindowAndPriorSameSlotVolume() {
+        var time = OPEN.plusMinutes(5);
+        var histories = comparableHistories(time);
+        var trend = histories.get("INFY");
+        var latest = new Candle(time.plusMinutes(10), bd("100.25"), bd("100.85"),
+                bd("100.20"), bd("100.80"), 180);
+        trend.set(2, latest);
+        var volume = new TimeMatchedVolume();
+        var signals = new ShortHorizonSignals(volume);
+        var decision = time.plusMinutes(15);
+        assertThat(signals.evaluate(latestBars(histories), histories, decision)).isEmpty();
+
+        for (int days = 1; days <= 14; days++) {
+            volume.record("INFY", dated(latest, -days, 100));
+        }
+        var matches = signals.evaluate(latestBars(histories), histories, decision);
+        assertThat(matches).singleElement().satisfies(candidate -> {
+            assertThat(candidate.variant()).isEqualTo(StrategyVariant.RELATIVE_STRENGTH_CONTINUATION);
+            assertThat(candidate.symbol()).isEqualTo("INFY");
+            assertThat(candidate.side()).isEqualTo(OrderSide.BUY);
+            assertThat(candidate.at()).isEqualTo(decision);
+            assertThat(candidate.volumeRatio()).isEqualByComparingTo("1.8");
+        });
+
+        histories.remove("RELIANCE");
+        assertThat(signals.evaluate(latestBars(histories), histories, decision)).isEmpty();
+    }
+
+    @Test
+    void priceShockWaitsForTheNextBarAndSkipsAnAlreadyReachedMidpoint() {
+        var time = OPEN.plusMinutes(15);
+        var histories = comparableHistories(time);
+        var shocked = histories.get("INFY");
+        shocked.set(2, new Candle(time.plusMinutes(10), bd("100.50"), bd("101.30"),
+                bd("100.45"), bd("101.20"), 300));
+        var shockDecision = time.plusMinutes(15);
+        var signals = new ShortHorizonSignals(new TimeMatchedVolume());
+        var control = new ShortHorizonSignals(new TimeMatchedVolume());
+        assertThat(signals.evaluate(latestBars(histories), histories, shockDecision)).isEmpty();
+        assertThat(control.evaluate(latestBars(histories), histories, shockDecision)).isEmpty();
+
+        shocked.add(new Candle(shockDecision, bd("101.20"), bd("101.25"),
+                bd("100.70"), bd("100.85"), 180));
+        var confirmed = signals.evaluate(latestBars(histories), histories, shockDecision.plusMinutes(5));
+        assertThat(confirmed).singleElement().satisfies(candidate -> {
+            assertThat(candidate.variant()).isEqualTo(StrategyVariant.PRICE_SHOCK_REVERSAL);
+            assertThat(candidate.side()).isEqualTo(OrderSide.SELL);
+            assertThat(candidate.at()).isEqualTo(shockDecision.plusMinutes(5));
+            assertThat(candidate.stop()).isEqualByComparingTo("101.30");
+            assertThat(candidate.target()).isEqualByComparingTo("100.60");
+        });
+
+        shocked.set(3, new Candle(shockDecision, bd("101.20"), bd("101.25"),
+                bd("100.60"), bd("100.85"), 180));
+        assertThat(control.evaluate(latestBars(histories), histories, shockDecision.plusMinutes(5)))
+                .isEmpty();
+    }
+
+    @Test
+    void shortHorizonSignalUsesTheNextMarketOpenAndExitsAfterItsHoldingWindow() {
+        var variant = StrategyVariant.RELATIVE_STRENGTH_CONTINUATION;
+        var book = new StrategyBook(variant, settings());
+        var decision = OPEN.plusMinutes(25);
+        book.offer(new Candidate(variant, "INFY", "IT", OrderSide.BUY,
+                decision, bd("100.80"), bd("99.50"), null, null, bd("1.5"), bd("0.007")), decision);
+
+        var price = bd("101.25");
+        book.onShortHorizonOpen(Map.of("INFY", new Candle(decision, price, price, price, price, 100)), decision);
+        assertThat(book.openPositions()).isZero();
+        var fill = decision.plusMinutes(1);
+        book.onShortHorizonOpen(Map.of("INFY", new Candle(fill, price, price, price, price, 100)), fill);
+        assertThat(book.openPositions()).isOne();
+
+        var exit = fill.plusMinutes(30);
+        book.onShortHorizonOpen(Map.of("INFY", new Candle(exit, price, price, price, price, 100)), exit);
+        assertThat(book.trades()).singleElement().satisfies(trade -> {
+            assertThat(trade.enteredAt()).isEqualTo(fill);
+            assertThat(trade.entry()).isEqualByComparingTo("101.260125");
+            assertThat(trade.exit()).isEqualByComparingTo("101.239875");
+            assertThat(trade.reason()).isEqualTo("TIME_EXIT");
+            assertThat(trade.netPnl()).isNegative();
+        });
+    }
+
+    private Map<String, List<Candle>> comparableHistories(OffsetDateTime from) {
+        Map<String, List<Candle>> histories = new LinkedHashMap<>();
+        for (String symbol : List.of("INFY", "TCS", "SBIN", "AXISBANK", "RELIANCE")) {
+            var price = bd("100");
+            var bars = new ArrayList<Candle>();
+            for (int i = 0; i < 3; i++) {
+                bars.add(new Candle(from.plusMinutes(5L * i), price, price, price, price, 100));
+            }
+            histories.put(symbol, bars);
+        }
+        return histories;
+    }
+
+    private Map<String, Candle> latestBars(Map<String, List<Candle>> histories) {
+        Map<String, Candle> bars = new LinkedHashMap<>();
+        histories.forEach((symbol, candles) -> bars.put(symbol, candles.getLast()));
+        return bars;
+    }
+
+    @Test
     void cancelsTheRetestWhenTheWickCrossesTheFrozenCap() {
         var settings = settings().scanner();
         var scanner = new SignalEngine(settings);

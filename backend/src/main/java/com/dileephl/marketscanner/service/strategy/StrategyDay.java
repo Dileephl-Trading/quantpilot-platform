@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 final class StrategyDay {
     private final StrategySignals rules;
     private final TimeMatchedVolume volume;
+    private final ShortHorizonSignals shortHorizon;
     private final Map<String, List<Candle>> histories = new LinkedHashMap<>();
     private final Map<StrategyVariant, StrategyBook> books = new EnumMap<>(StrategyVariant.class);
 
@@ -29,8 +30,9 @@ final class StrategyDay {
     StrategyDay(StrategyResearchParameters settings, TimeMatchedVolume volume, boolean replay) {
         this.volume = volume;
         rules = new StrategySignals(settings, volume);
+        shortHorizon = replay ? new ShortHorizonSignals(volume) : null;
         for (StrategyVariant variant : StrategyVariant.values()) {
-            if (replay || !variant.openingRangeBreakout()) {
+            if (replay || !variant.replayOnly()) {
                 books.put(variant, new StrategyBook(variant, settings));
             }
         }
@@ -70,6 +72,10 @@ final class StrategyDay {
                     }
                 });
         rank(ranked, availableAt);
+        if (shortHorizon != null) {
+            shortHorizon.evaluate(bars, histories, availableAt)
+                    .forEach(candidate -> book(candidate.variant()).offer(candidate, availableAt));
+        }
     }
 
     private boolean append(String symbol, Candle candle) {
@@ -159,11 +165,13 @@ final class StrategyDay {
         for (var entry : books.entrySet()) {
             StrategyBook book = entry.getValue();
             book.expire(time);
-            quotes.forEach(
-                    (symbol, minute) -> {
-                        if (minute.volume() > 0)
-                            book.onOpen(symbol, time, minute.open(), minute.open());
-                    });
+            if (entry.getKey().shortHorizon()) {
+                book.onShortHorizonOpen(quotes, time);
+            } else {
+                quotes.forEach((symbol, minute) -> {
+                    if (minute.volume() > 0) book.onOpen(symbol, time, minute.open(), minute.open());
+                });
+            }
             if (entry.getKey().openingRangeBreakout()) {
                 quotes.forEach((symbol, minute) -> {
                     if (minute.volume() > 0) book.onBreakoutWithinMinute(symbol, minute);

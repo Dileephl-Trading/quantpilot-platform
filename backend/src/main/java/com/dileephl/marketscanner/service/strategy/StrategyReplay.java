@@ -191,6 +191,23 @@ final class StrategyReplay {
                                 + " configured target multiple. After entries are allowed by the"
                                 + " session settings, the first eligible crossing can fill at the opening"
                                 + " level or a worse gap price, plus slippage.",
+                        "Relative-Strength Continuation uses three complete five-minute bars and"
+                                + " at least five comparable stocks. It requires a 0.50% move, at"
+                                + " least 0.30 percentage points beyond the watchlist median and"
+                                + " 1.5× same-slot volume versus the last 14 sessions. The stop is"
+                                + " the opposite edge of the three-bar range, and the position"
+                                + " closes after 30 minutes if still open.",
+                        "Price-Shock Reversal requires a 1% move over three complete five-minute"
+                                + " bars and a 0.75 percentage point deviation from the median of"
+                                + " at least five stocks. The next five-minute close must retrace"
+                                + " at least 20% of the shock without touching its midpoint."
+                                + " The target is the midpoint,"
+                                + " with a stop at the shock or confirmation extreme and a"
+                                + " 20-minute hold limit.",
+                        "The two short-horizon variants use the first eligible one-minute open"
+                                + " after the signal within the existing candidate expiry window,"
+                                + " with adverse slippage and estimated charges. Their research"
+                                + " rules are adaptations for this watchlist.",
                         "Scanner opening range: "
                                 + settings.scanner().getOpeningRangeCandles()
                                 + " bars. Warmup: "

@@ -80,7 +80,9 @@ const strategyNames: Record<string, string> = {
   EMA_CROSSOVER: '9/20 EMA crossover',
   RSI_RECOVERY: '14-bar RSI recovery',
   FIVE_MINUTE_OPENING_BREAKOUT: '5-minute Opening Range Breakout',
-  OPENING_VOLUME_RANKED_BREAKOUT: '5-minute Breakout + Opening Volume Top 5'
+  OPENING_VOLUME_RANKED_BREAKOUT: '5-minute Breakout + Opening Volume Top 5',
+  RELATIVE_STRENGTH_CONTINUATION: 'Relative-Strength Continuation',
+  PRICE_SHOCK_REVERSAL: 'Price-Shock Reversal'
 };
 
 
@@ -98,7 +100,9 @@ const strategyRules: Record<string, string> = {
   EMA_CROSSOVER: 'Trades when the 9-bar EMA crosses the 20-bar EMA.',
   RSI_RECOVERY: 'Trades when the 14-bar RSI moves back above 30 or below 70.',
   FIVE_MINUTE_OPENING_BREAKOUT: 'Trades a later break of the first five-minute range in the direction of the opening bar.',
-  OPENING_VOLUME_RANKED_BREAKOUT: 'Uses the same breakout rules for the five stocks with the highest opening volume relative to their last 14 sessions.'
+  OPENING_VOLUME_RANKED_BREAKOUT: 'Uses the same breakout rules for the five stocks with the highest opening volume relative to their last 14 sessions.',
+  RELATIVE_STRENGTH_CONTINUATION: 'Follows a strong 15-minute move vs the watchlist median when same-time volume confirms it.',
+  PRICE_SHOCK_REVERSAL: 'Looks for a retracement toward the midpoint of an extreme 15-minute move after a five-minute confirmation.'
 };
 
 @Component({
