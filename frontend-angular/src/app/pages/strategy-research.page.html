@@ -112,7 +112,7 @@
           <table class="data-table">
             <thead><tr>
               <th scope="col">Strategy</th><th scope="col" class="number">Sessions</th><th scope="col" class="number">Candidates</th><th scope="col" class="number">Trades</th>
-              <th scope="col" class="number">Win rate</th><th scope="col" class="number">Profit on winners</th><th scope="col" class="number">Loss on losers</th><th scope="col" class="number">Net P&amp;L</th><th scope="col" class="number">Net / trade</th>
+              <th scope="col" class="number">Win rate</th><th scope="col" class="number">Profit on winners</th><th scope="col" class="number">Loss on losers</th><th scope="col" class="number">Before charges</th><th scope="col" class="number">Charges</th><th scope="col" class="number">Net P&amp;L</th><th scope="col" class="number">Session t-stat</th><th scope="col" class="number">Net / trade</th>
               <th scope="col" class="number">Net / session</th><th scope="col" class="number">Drawdown</th><th scope="col" class="number">Worst session</th><th scope="col" class="number">Early stops</th>
             </tr></thead>
             <tbody>
@@ -144,7 +144,10 @@
                   <td class="number">{{result.trades ? ((result.wins / result.trades * 100 | number:'1.1-1') + '%') : '—'}}</td>
                   <td class="number">{{result.winningTradesPnl | currency:'INR':'symbol':'1.2-2'}}</td>
                   <td class="number" [class.error]="result.losingTradesPnl < 0">{{result.losingTradesPnl | currency:'INR':'symbol':'1.2-2'}}</td>
+                  <td class="number" [class.error]="result.grossPnl < 0">{{result.grossPnl | currency:'INR':'symbol':'1.2-2'}}</td>
+                  <td class="number">{{result.charges | currency:'INR':'symbol':'1.2-2'}}</td>
                   <td class="number" [class.error]="result.netPnl < 0">{{result.netPnl | currency:'INR':'symbol':'1.2-2'}}</td>
+                  <td class="number">{{result.sessionTStat === null ? '—' : (result.sessionTStat | number:'1.2-2')}}</td>
                   <td class="number">{{result.netPerTrade | currency:'INR':'symbol':'1.2-2'}}</td>
                   <td class="number">{{result.netPerSession | currency:'INR':'symbol':'1.2-2'}}</td>
                   <td class="number">{{result.maxDailyDrawdown | currency:'INR':'symbol':'1.2-2'}}</td>

@@ -177,6 +177,11 @@ final class StrategyDay {
                     if (minute.volume() > 0) book.onBreakoutWithinMinute(symbol, minute);
                 });
             }
+            if (entry.getKey().limitEntry()) {
+                quotes.forEach((symbol, minute) -> {
+                    if (minute.volume() > 0) book.onLimitWithinMinute(symbol, minute);
+                });
+            }
             quotes.forEach(
                     (symbol, minute) -> {
                         if (minute.volume() > 0) book.onIntraminute(symbol, minute);

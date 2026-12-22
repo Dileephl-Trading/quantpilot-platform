@@ -18,7 +18,9 @@ final class StrategyMetrics {
     private int missingExits;
     private BigDecimal winningTradesPnl = BigDecimal.ZERO;
     private BigDecimal losingTradesPnl = BigDecimal.ZERO;
+    private BigDecimal gross = BigDecimal.ZERO;
     private BigDecimal net = BigDecimal.ZERO;
+    private double squaredSessions;
     private BigDecimal peak = BigDecimal.ZERO;
     private BigDecimal drawdown = BigDecimal.ZERO;
     private BigDecimal worst = BigDecimal.ZERO;
@@ -30,6 +32,7 @@ final class StrategyMetrics {
         candidates += book.candidates();
         for (Trade trade : book.trades()) {
             sessionNet = sessionNet.add(trade.netPnl());
+            gross = gross.add(trade.grossPnl());
             trades++;
             if (trade.netPnl().signum() > 0) {
                 wins++;
@@ -44,6 +47,7 @@ final class StrategyMetrics {
             bySector.computeIfAbsent(trade.sector(), ignored -> new Bucket()).add(trade);
         }
         net = net.add(sessionNet);
+        squaredSessions += sessionNet.doubleValue() * sessionNet.doubleValue();
         worst = sessions == 0 ? sessionNet : worst.min(sessionNet);
         sessions++;
         peak = peak.max(net);
@@ -58,7 +62,10 @@ final class StrategyMetrics {
                 wins,
                 money(winningTradesPnl),
                 money(losingTradesPnl),
+                money(gross),
+                money(gross.subtract(net)),
                 money(net),
+                sessionTStat(),
                 average(trades),
                 average(sessions),
                 money(drawdown),
@@ -71,6 +78,16 @@ final class StrategyMetrics {
                 bySector.entrySet().stream()
                         .map(entry -> entry.getValue().view(entry.getKey()))
                         .toList());
+    }
+
+    /** Mean session result divided by its standard error, or null with too little variation. */
+    private BigDecimal sessionTStat() {
+        if (sessions < 2) return null;
+        double mean = net.doubleValue() / sessions;
+        double variance = (squaredSessions - sessions * mean * mean) / (sessions - 1);
+        if (variance <= 1e-9) return null;
+        return BigDecimal.valueOf(mean / Math.sqrt(variance / sessions))
+                .setScale(2, RoundingMode.HALF_UP);
     }
 
     private BigDecimal average(int count) {

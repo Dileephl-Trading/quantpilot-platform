@@ -72,6 +72,28 @@ final class StrategySignals {
                             BigDecimal.ZERO,
                             history,
                             available));
+            // The confirmation candle can already have traded through the live stop at the level.
+            OrderSide retestSide = retest.setup().side();
+            BigDecimal level = retest.setup().level();
+            BigDecimal buffer = retest.recentRange().multiply(PULLBACK_STOP_BUFFER);
+            BigDecimal stop =
+                    retestSide == OrderSide.BUY
+                            ? level.min(current.low()).subtract(buffer)
+                            : level.max(current.high()).add(buffer);
+            if (stop.signum() > 0) {
+                candidates.add(
+                        candidate(
+                                StrategyVariant.RETEST_STRUCTURE_STOP,
+                                symbol,
+                                retestSide,
+                                current,
+                                stop,
+                                null,
+                                retest.setup().entryCap().subtract(stop).abs(),
+                                BigDecimal.ZERO,
+                                history,
+                                available));
+            }
         }
 
         OrderSide side = signalSide(signal);

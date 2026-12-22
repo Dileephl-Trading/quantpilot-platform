@@ -74,6 +74,8 @@ public class BrokerOrderExecutionService {
     private static final String ENTRY_EXPIRY_CANCEL_REQUEST =
             "AUTOMATED_ENTRY_EXPIRY_CANCEL_REQUEST";
     private static final Duration ENTRY_CANCEL_RETRY_DELAY = Duration.ofSeconds(30);
+    private static final int MAX_RECENT_EXITS_PER_SYMBOL = 8;
+    private static final Duration EXIT_LIMIT_WINDOW = Duration.ofMinutes(10);
 
     private final BrokerSubmissionStore submissions;
     private final TransactionTemplate reconciliationTransaction;
@@ -258,6 +260,12 @@ public class BrokerOrderExecutionService {
                         "Kite submission requires confirmation. Tag: " + tag,
                         OffsetDateTime.now());
         ExecutionRequestEntity tracked = trackingRow.apply(pending);
+        if (tracked.protective() && exitLimitReached(pending.symbol())) {
+            throw new IllegalStateException(
+                    "Too many recent exit orders for "
+                            + pending.symbol()
+                            + ". Verify its orders and net position in Kite.");
+        }
         tracked.assignBrokerTag(tag);
         submissions.reserve(tracked);
 
@@ -307,6 +315,13 @@ public class BrokerOrderExecutionService {
                 confirmed.orderId(),
                 "symbol=" + confirmed.symbol() + ", quantity=" + confirmed.quantity());
         return confirmed;
+    }
+
+    /** Stops a repeating exit from building a new position. */
+    private boolean exitLimitReached(String symbol) {
+        return requests.countBySymbolAndProtectiveTrueAndCreatedAtGreaterThanEqual(
+                        symbol, OffsetDateTime.now().minus(EXIT_LIMIT_WINDOW))
+                >= MAX_RECENT_EXITS_PER_SYMBOL;
     }
 
     private void recoverSubmissions(
@@ -1509,6 +1524,12 @@ public class BrokerOrderExecutionService {
                     || requests.existsBySymbolAndStatusIn(
                             symbol, List.of("PENDING", "OPEN", "PARTIALLY_FILLED", UNKNOWN)))
                 continue;
+            if (exitLimitReached(symbol)) {
+                LOG.error(
+                        "Square-off paused for {} after repeated exit orders. Verify it in Kite.",
+                        symbol);
+                continue;
+            }
 
             BrokerOrderRequest request =
                     new BrokerOrderRequest(

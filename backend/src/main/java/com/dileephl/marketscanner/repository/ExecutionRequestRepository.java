@@ -56,6 +56,9 @@ public interface ExecutionRequestRepository extends JpaRepository<ExecutionReque
 
     long countByStatusIn(Collection<String> statuses);
 
+    long countBySymbolAndProtectiveTrueAndCreatedAtGreaterThanEqual(
+            String symbol, OffsetDateTime createdAt);
+
     Optional<ExecutionRequestEntity> findTopBySymbolOrderByCreatedAtDesc(String symbol);
 
     Optional<ExecutionRequestEntity> findTopBySymbolAndProtectiveFalseOrderByCreatedAtDesc(

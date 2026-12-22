@@ -68,7 +68,7 @@ class StrategyResearchTest {
 
         history.add(bar(7, "101", "101.2", "100.10", "100.90", 100));
         assertThat(variants(rules.evaluate("SBIN", history)))
-                .containsExactly(StrategyVariant.CONFIRMED_RETEST);
+                .containsExactly(StrategyVariant.CONFIRMED_RETEST, StrategyVariant.RETEST_STRUCTURE_STOP);
     }
 
     @Test
@@ -519,6 +519,60 @@ class StrategyResearchTest {
         history.set(8, bar(8, "100.8", "104.00", "100.8", "102.05", 100));
         assertThat(variants(rules.evaluate("SBIN", history)))
                 .doesNotContain(StrategyVariant.VWAP_PULLBACK);
+    }
+
+    @Test
+    void blocksAStopThatIsTooCloseToCoverCharges() {
+        assertThat(IntradayTradeEconomics.entryBlock(
+                bd("11996"), bd("11975"), bd("12038"), OrderSide.BUY, 16))
+                .hasValueSatisfying(reason -> assertThat(reason).contains("25% of the planned risk"));
+        assertThat(IntradayTradeEconomics.entryBlock(
+                bd("11996"), bd("11936"), bd("12116"), OrderSide.BUY, 16)).isEmpty();
+    }
+
+    @Test
+    void workingLimitFillsAtItsPriceAndIgnoresAnEarlierFavourableExtreme() {
+        var variant = StrategyVariant.FRESH_BREAKOUT;
+        var at = OPEN.plusMinutes(30);
+        var signal = new Candidate(variant, "SBIN", "BANKING", OrderSide.BUY, at,
+                bd("100"), bd("99"), null, bd("2"), bd("2"), bd("0.01"));
+        var book = new StrategyBook(variant, settings());
+        book.offer(signal, at);
+        var touched = new Candle(at, bd("100.5"), bd("103"), bd("100"), bd("100.2"), 500);
+        book.onLimitWithinMinute("SBIN", touched);
+        assertThat(book.openPositions()).isZero();
+
+        var minute = new Candle(at.plusMinutes(1), bd("100.5"), bd("103"), bd("99.5"), bd("100.2"), 500);
+        book.onLimitWithinMinute("SBIN", minute);
+        book.onIntraminute("SBIN", minute);
+        assertThat(book.openPositions()).isOne();
+
+        book.onIntraminute("SBIN",
+                new Candle(at.plusMinutes(2), bd("100.2"), bd("103"), bd("100"), bd("102.5"), 500));
+        assertThat(book.trades()).singleElement().satisfies(trade -> {
+            assertThat(trade.entry()).isEqualByComparingTo("100");
+            assertThat(trade.reason()).isEqualTo("TARGET");
+        });
+
+        var expired = new StrategyBook(variant, settings());
+        expired.offer(signal, at);
+        expired.onLimitWithinMinute("SBIN",
+                new Candle(at.plusMinutes(2), bd("100.5"), bd("101"), bd("99.5"), bd("100"), 500));
+        assertThat(expired.openPositions()).isZero();
+    }
+
+    @Test
+    void structureStopSitsBeyondAConfirmationCandleThatTradedThroughTheLevel() {
+        var history = opening();
+        var rules = new StrategySignals(settings(), new TimeMatchedVolume());
+        history.add(bar(5, "100.1", "101.2", "99.8", "101.1", 300));
+        rules.evaluate("SBIN", history);
+        history.add(bar(6, "101", "101.2", "99.90", "100.90", 100));
+        var stops = rules.evaluate("SBIN", history).stream()
+                .collect(java.util.stream.Collectors.toMap(Candidate::variant, Candidate::stop));
+
+        assertThat(stops.get(StrategyVariant.CONFIRMED_RETEST)).isEqualByComparingTo("100");
+        assertThat(stops.get(StrategyVariant.RETEST_STRUCTURE_STOP)).isLessThan(bd("99.90"));
     }
 
     private List<StrategyVariant> variants(List<Candidate> candidates) {

@@ -14,6 +14,7 @@ public final class IntradayTradeEconomics {
     private static final BigDecimal STAMP_RATE = new BigDecimal("0.00003");
     private static final BigDecimal STT_RATE = new BigDecimal("0.00025");
     private static final BigDecimal MIN_PER_SHARE = BigDecimal.ONE;
+    private static final BigDecimal MAX_CHARGES_TO_RISK = new BigDecimal("0.25");
 
     private IntradayTradeEconomics() {}
 
@@ -28,6 +29,15 @@ public final class IntradayTradeEconomics {
                 ? target.subtract(entry)
                 : entry.subtract(target);
         BigDecimal shares = BigDecimal.valueOf(quantity);
+        BigDecimal plannedRisk = stopDistance.multiply(shares);
+        BigDecimal stopCharges = estimatedCharges(entry, stop, side, quantity);
+        if (stopCharges.compareTo(plannedRisk.multiply(MAX_CHARGES_TO_RISK)) > 0) {
+            return Optional.of(
+                    "Estimated round-trip charges %s INR exceed 25%% of the planned risk %s INR."
+                            .formatted(
+                                    stopCharges.toPlainString(),
+                                    plannedRisk.setScale(2, RoundingMode.HALF_UP).toPlainString()));
+        }
         BigDecimal netReward = targetReward.multiply(shares)
                 .subtract(estimatedCharges(entry, target, side, quantity));
         if (netReward.compareTo(shares.multiply(MIN_PER_SHARE)) < 0) {

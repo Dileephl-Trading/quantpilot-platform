@@ -22,7 +22,10 @@ interface Metrics {
   wins: number;
   winningTradesPnl: number;
   losingTradesPnl: number;
+  grossPnl: number;
+  charges: number;
   netPnl: number;
+  sessionTStat: number | null;
   netPerTrade: number;
   netPerSession: number;
   maxDailyDrawdown: number;
@@ -70,6 +73,7 @@ const strategyNames: Record<string, string> = {
   CURRENT_SCANNER: 'Raw scanner breakout',
   FRESH_BREAKOUT: 'Fresh breakout',
   CONFIRMED_RETEST: 'Confirmed retest (live baseline)',
+  RETEST_STRUCTURE_STOP: 'Retest with structure stop',
   VWAP_PULLBACK: 'VWAP pullback (long)',
   TIME_MATCHED_VOLUME: 'Fresh + time-matched volume',
   SECTOR_RANKED: 'Fresh + volume + sector rank',
@@ -90,6 +94,7 @@ const strategyRules: Record<string, string> = {
   CURRENT_SCANNER: 'Opening-range breakout with VWAP and recent-volume confirmation.',
   FRESH_BREAKOUT: 'Takes a fresh break with a strong close near the opening-range level.',
   CONFIRMED_RETEST: 'Waits for a later bar to retest the breakout level and close back in the breakout direction.',
+  RETEST_STRUCTURE_STOP: 'Takes the confirmed retest setup with the stop beyond the confirmation candle.',
   VWAP_PULLBACK: 'Looks for a higher low near rising VWAP and targets the prior swing high.',
   TIME_MATCHED_VOLUME: 'Confirms a fresh break with volume from the same time of day on prior sessions.',
   SECTOR_RANKED: 'Ranks time-matched volume breakouts against peers in the same sector.',
