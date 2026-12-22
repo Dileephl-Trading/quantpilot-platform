@@ -45,3 +45,8 @@ h2 qp-icon { color:var(--accent-primary); }
 .monitor-info a { color:var(--accent-primary); }
 .heading,.monitor { flex-wrap:wrap; flex:none; }
 @media(max-height:720px) { .heading p { display:none; } }
+
+.watch-alerts { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:var(--qp-layout-gap); }
+.watch-alerts h2 { margin-bottom:4px; }
+.watch-alerts p { margin:0; }
+.watch-alerts p + p { margin-top:4px; }

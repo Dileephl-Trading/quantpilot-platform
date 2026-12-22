@@ -105,6 +105,11 @@ public class LiveMarketController {
         return ResponseEntity.ok(liveMarketService.recentSignals(symbol, type, limit));
     }
 
+    @GetMapping("/watch-alerts")
+    public ResponseEntity<List<LiveSignalView>> watchAlerts() {
+        return ResponseEntity.ok(liveMarketService.recentWatchAlerts());
+    }
+
     @GetMapping("/signals/page")
     public ResponseEntity<PagedResponse<LiveSignalView>> signalPage(
             @RequestParam(required = false) String symbol,

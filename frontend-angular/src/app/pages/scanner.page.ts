@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatPaginatorModule } from '@angular/material/paginator';
 import { ApiService } from '../core/api.service';
+import { WatchAlertsService } from '../core/watch-alerts.service';
 import { IconComponent } from '../components/icon.component';
 import { Candle, LiveFeed } from '../models/overview';
 
@@ -25,6 +26,7 @@ interface Page<T> { items: T[]; totalElements: number; page: number; }
 })
 export class ScannerPage {
   private readonly api = inject(ApiService);
+  readonly watchAlerts = inject(WatchAlertsService);
   readonly feed = signal<Feed | null>(null);
   readonly startup = signal<StartupStatus | null>(null);
   readonly startupSteps = computed(() => {

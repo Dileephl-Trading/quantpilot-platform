@@ -10,6 +10,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { IconComponent } from '../components/icon.component';
 import { ApiService } from '../core/api.service';
+import { WatchAlertsService } from '../core/watch-alerts.service';
 import { navigation } from '../app.routes';
 
 interface AppSession { sessionTimeoutSeconds?: number | null; }
@@ -48,6 +49,7 @@ export class ShellComponent {
   readonly passwordVisible = signal(false);
   constructor() {
     document.documentElement.dataset['theme'] = 'aurora';
+    inject(WatchAlertsService);
     this.router.events.pipe(takeUntilDestroyed()).subscribe(event => {
       if (event instanceof NavigationEnd) this.syncRoute();
     });

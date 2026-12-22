@@ -478,6 +478,15 @@ public class LiveMarketService {
     }
 
     @Transactional(readOnly = true)
+    public List<LiveSignalView> recentWatchAlerts() {
+        OffsetDateTime cutoff = OffsetDateTime.now(INDIA_OFFSET).minusMinutes(2);
+        return signalRepository.findByGeneratedAtAfterOrderByGeneratedAtDesc(cutoff).stream()
+                .filter(signal -> ACTIONABLE_EVALUATIONS.contains(signal.getSignalType()))
+                .map(LiveSignalView::from)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<LiveCandleView> recentCandles() {
         return currentCandlesPage(0, 100).items();
     }

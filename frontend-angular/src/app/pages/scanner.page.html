@@ -32,6 +32,21 @@
   </div>
 </section>
 
+<section class="panel watch-alerts" aria-label="Watch notifications">
+  <div>
+    <h2>Watch notifications</h2>
+    <p class="muted">Desktop alerts for new WATCH LONG and WATCH SHORT signals while QuantPilot is open and signed in.</p>
+    @if (watchAlerts.message(); as message) { <p class="muted" role="status">{{message}}</p> }
+  </div>
+  @if (watchAlerts.supported) {
+    @if (watchAlerts.enabled()) {
+      <button mat-stroked-button type="button" (click)="watchAlerts.disable()">Turn off alerts</button>
+    } @else {
+      <button mat-stroked-button type="button" (click)="watchAlerts.enable()" [disabled]="watchAlerts.requesting()">Enable desktop alerts</button>
+    }
+  }
+</section>
+
 <section class="panel list-panel setups-panel">
   <h2><qp-icon name="trend" /> Trade setups</h2>
   <div class="page-content" tabindex="0" role="region" aria-label="Trade setup results">
