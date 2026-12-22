@@ -175,6 +175,14 @@ A fixed 22-stock NSE watchlist was replayed on [public Upstox minute candles](ht
 
 The two short-horizon experiments lost money at both cost levels and in each holdout calendar month, including the partial November period. The unranked opening breakout lost about ₹2,184 at 3 bps after excluding its best holdout session. The results describe this basket and replay model. The basket was selected from a later watchlist, and minute candles approximate executable fills.
 
+## Watch suggestions and the two-week trial
+
+**Live Monitor → Watch suggestions** lists WATCH LONG and WATCH SHORT ideas with an entry range, stop and target. You place any order yourself. They come from four rules: a break of the first five-minute candle in the five stocks with the most unusual opening volume, a confirmed breakout retest, and the intraday and daily pullbacks. The opening-volume rule compares only the stocks on the watchlist, so keep it filled with heavily traded stocks.
+
+**Scanner History → Suggestion trial** scores every suggestion for ten sessions as a ₹50,000 trade, after Zerodha charges and slippage, beside the NIFTY 50. Results are stored in `manual_watch_outcome` and survive restarts. If the server or the Kite session was down, missing results are filled in from historical prices once Kite is connected again. Suggestions themselves are only created while the live monitor runs. The first trial starts by itself.
+
+These classes have no access to order routing. To stop the rest of the app from placing orders too, keep `KITE_ORDER_ROUTING_ENABLED`, `LIVE_EXECUTION_ENABLED` and `AUTOMATED_EXECUTION_ENABLED` set to `false`. The trial page warns when any of them is on.
+
 ## Monthly momentum (paper only)
 
 Open **Scanner History → Monthly momentum** and start it with a paper capital amount. It runs a simulated delivery portfolio beside the same money held in the NIFTY 50. The code in `service/momentum` reads daily candles and writes its own `momentum_paper_*` tables. It does not depend on any order-routing class, and a test enforces that.
@@ -236,7 +244,7 @@ All active rows expire at the market boundary. The database retains the default 
 
 #### Mobile watch notifications
 
-On the production HTTPS site, sign in on your phone and open **Live Monitor → Watch notifications → Enable mobile push**. Allow notifications when prompted. New WATCH LONG and WATCH SHORT signals arrive while the site is closed. A qualified manual setup includes the entry range, stop-loss, and target. Use **Turn off mobile push** to remove the subscription from that device. On iPhone or iPad, open QuantPilot from the Home Screen to subscribe.
+On the production HTTPS site, sign in on your phone and open **Live Monitor → Watch notifications → Enable mobile push**. Allow notifications when prompted. New WATCH LONG and WATCH SHORT suggestions arrive while the site is closed, each with its entry range, stop-loss, and target. Unconfirmed scanner breakouts no longer send notifications. Use **Turn off mobile push** to remove the subscription from that device. On iPhone or iPad, open QuantPilot from the Home Screen to subscribe.
 
 To activate delivery, configure the backend with `WATCH_PUSH_ENABLED=true`, a `WATCH_PUSH_SUBJECT` contact such as `mailto:ops@example.com`, and a stable URL-safe Base64 VAPID key pair in `WATCH_PUSH_PUBLIC_KEY` and `WATCH_PUSH_PRIVATE_KEY`. Generate the pair with the [Web Push library CLI](https://github.com/web-push-libs/webpush-java#usage) or an equivalent VAPID tool. Keep the private key in server secrets. Replacing the pair requires devices to enable mobile push again. The backend needs outbound HTTPS to the browser push services.
 

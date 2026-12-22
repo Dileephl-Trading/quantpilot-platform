@@ -61,21 +61,14 @@ class WatchPushTest {
     }
 
     @Test
-    void includesExecutionLevelsOnlyForQualifiedSetups() {
+    void includesEntryStopAndTarget() {
         var candle = OffsetDateTime.parse("2026-12-22T10:20:00+05:30");
-        var raw = new WatchAlertView(14, "SBIN", "WATCH_SHORT", candle, candle.plusMinutes(5),
-                new BigDecimal("704"), new BigDecimal("710"), null, null, null, null, null, null);
-        var qualified = new WatchAlertView(14, "SBIN", "WATCH_SHORT", candle, candle.plusMinutes(5),
-                new BigDecimal("704"), new BigDecimal("710"), "INTRADAY_PULLBACK", "5m",
-                new BigDecimal("703.50"), new BigDecimal("704"), new BigDecimal("690"), new BigDecimal("2.00"));
+        var message = WatchPushDelivery.message(new WatchAlertView(14, "SBIN", "WATCH_SHORT", candle,
+                candle.plusMinutes(5), new BigDecimal("704"), new BigDecimal("710"), "CONFIRMED_RETEST", "5m",
+                new BigDecimal("703.50"), new BigDecimal("704"), new BigDecimal("690"), new BigDecimal("2.00")));
 
-        var scannerMessage = WatchPushDelivery.message(raw);
-        assertThat(scannerMessage.title()).isEqualTo("SBIN · WATCH SHORT");
-        assertThat(scannerMessage.body()).contains("Signal price ₹704", "Invalidation ₹710");
-
-        var qualifiedMessage = WatchPushDelivery.message(qualified);
-        assertThat(qualifiedMessage.tag()).isNotEqualTo(scannerMessage.tag());
-        assertThat(qualifiedMessage.body()).contains("Intraday trend pullback (5m)", "Entry ₹703.5–₹704",
+        assertThat(message.title()).isEqualTo("SBIN · WATCH SHORT");
+        assertThat(message.body()).contains("Confirmed breakout retest (5m)", "Entry ₹703.5–₹704",
                 "SL ₹710", "Target ₹690", "reward/risk 2:1");
     }
 

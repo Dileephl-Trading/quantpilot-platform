@@ -98,6 +98,12 @@ class LiveRetestTest {
             assertThat(signal.getValue().referencePrice())
                     .isEqualByComparingTo(longSetup ? "100.90" : "99.10");
             assertThat(signal.getValue().invalidationReference()).isEqualByComparingTo("100");
+            verify(monitor.suggestions())
+                    .onConfirmedRetest(
+                            eq("SBIN"),
+                            any(),
+                            argThat(setup -> setup.confirmed() && setup.level().intValue() == 100),
+                            argThat(candle -> candle.timestamp().isEqual(retest)));
 
             ticks.accept(tick(open.plusMinutes(40), longSetup, "100.90", 10));
             verifyDecision(
@@ -203,6 +209,8 @@ class LiveRetestTest {
         when(data.historicalCandles(anyLong(), any(), any(), any())).thenReturn(List.of());
         when(session.isOpenNow()).thenReturn(true);
         when(session.isOpen(any())).thenReturn(true);
+        when(session.isNewEntryAllowed(any())).thenReturn(true);
+        var suggestions = mock(ManualSetupService.class);
 
         var live =
                 new LiveMarketService(
@@ -219,8 +227,8 @@ class LiveRetestTest {
                         verification,
                         new KiteConnectProperties(),
                         mock(StrategyPaperService.class),
-                        mock(ManualSetupService.class));
-        return new Monitor(live, feed, execution, verification);
+                        suggestions);
+        return new Monitor(live, feed, execution, verification, suggestions);
     }
 
     private OffsetDateTime sessionOpen() {
@@ -285,7 +293,8 @@ class LiveRetestTest {
             LiveMarketService live,
             LiveMarketDataFeed feed,
             AutomatedExecutionService execution,
-            SignalVerificationService verification) {
+            SignalVerificationService verification,
+            ManualSetupService suggestions) {
         private Consumer<LiveMarketTick> start() {
             live.start();
             ArgumentCaptor<Consumer<LiveMarketTick>> subscription = ArgumentCaptor.captor();

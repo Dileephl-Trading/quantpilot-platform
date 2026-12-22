@@ -42,6 +42,7 @@ export const routes: Routes = [
   {
     path: 'scanner-history', component: WorkspaceTabsComponent,
     data: { label: 'Scanner History views', tabs: [
+      { path: 'suggestion-trial', label: 'Suggestion trial' },
       { path: 'trade-setups', label: 'Trade setups' },
       { path: 'candle-evaluations', label: 'Candle evaluations' },
       { path: 'strategy-research', label: 'Strategy research' },
@@ -49,6 +50,7 @@ export const routes: Routes = [
     ] },
     children: [
       { path: '', redirectTo: 'trade-setups', pathMatch: 'full' },
+      { path: 'suggestion-trial', loadComponent: () => import('./pages/watch-trial.page').then(m => m.WatchTrialPage) },
       { path: 'trade-setups', loadComponent: () => import('./pages/signals.page').then(m => m.SignalsPage) },
       { path: 'candle-evaluations', loadComponent: () => import('./pages/candle-evaluations.page').then(m => m.CandleEvaluationsPage) },
       { path: 'strategy-research', loadComponent: () => import('./pages/strategy-research.page').then(m => m.StrategyResearchPage) },

@@ -1,0 +1,74 @@
+<h1>Suggestion trial</h1>
+<p class="muted">Every watch suggestion, scored as if you had traded it. This page cannot place orders with Zerodha.</p>
+@if (error()) { <p role="alert">{{error()}}</p> }
+
+@if (view(); as trial) {
+  @if (trial.orderSettingsOn.length) {
+    <p class="warning" role="alert"><strong>The app can still send real orders.</strong> For suggestions only, set {{trial.orderSettingsOn.join(', ')}} to false on the server and restart it.</p>
+  }
+  <section class="panel">
+    <div class="heading">
+      <h2>{{!trial.startedOn ? 'Not started' : trial.finished ? 'Trial finished' : 'Trial running'}}</h2>
+      @if (confirming()) {
+        <span class="buttons">Start a new two-week count? <button mat-flat-button type="button" (click)="restart()">Start again</button><button mat-button type="button" (click)="confirming.set(false)">Cancel</button></span>
+      } @else {
+        <button mat-stroked-button type="button" (click)="trial.startedOn ? confirming.set(true) : restart()">{{trial.startedOn ? 'Start again' : 'Start trial'}}</button>
+      }
+    </div>
+    @if (trial.startedOn) { <p class="muted">{{trial.startedOn | date:'d MMM y'}} to {{trial.endsOn | date:'d MMM y'}}, ten trading sessions.</p> }
+    @if (trial.message) { <p role="status">{{trial.message}}</p> }
+    <p><strong>Two weeks can mislead.</strong> In past prices these rules lost money overall, yet 37% of two-week periods still ended in profit.</p>
+    <details>
+      <summary>How it is scored</summary>
+      <p>Each suggestion counts as a {{trial.amountPerTrade | currency:'INR':'symbol':'1.0-0'}} trade. Entry is the first price inside the range from one to six minutes after the alert, otherwise it counts as missed. If one minute touches both the stop and the target, the stop counts.</p>
+      <p>Intraday trades close at the square-off time. Daily swing trades close after ten sessions. Results include Zerodha charges and 0.03% slippage a side, but not taxes, the Kite API fee or server costs.</p>
+      <p>The past test used the same rules on the 50 most traded NSE stocks of each year, from January 2023 to 13 November 2026.</p>
+    </details>
+  </section>
+
+  <section class="metrics" aria-label="Trial summary">
+    <div class="panel"><span class="muted">Result after charges</span><strong>{{trial.total.netPnl | currency:'INR':'symbol':'1.0-0'}}</strong><span class="muted">Charges {{trial.total.charges | currency:'INR':'symbol':'1.0-0'}}</span></div>
+    <div class="panel"><span class="muted">Average per trade</span><strong>{{trial.total.traded ? (trial.total.netPnl / trial.total.traded | currency:'INR':'symbol':'1.0-0') : '—'}}</strong><span class="muted">{{trial.total.winners}} of {{trial.total.traded}} in profit</span></div>
+    <div class="panel"><span class="muted">Suggestions</span><strong>{{trial.total.suggestions}}</strong><span class="muted">{{trial.total.traded}} traded, {{trial.total.open}} still open</span></div>
+    <div class="panel"><span class="muted">{{trial.capital | currency:'INR':'symbol':'1.0-0'}} in the NIFTY 50</span>
+      @if (trial.benchmarkPercent !== null) {
+        <strong>{{trial.capital * trial.benchmarkPercent / 100 | currency:'INR':'symbol':'1.0-0'}}</strong><span class="muted">{{trial.benchmarkPercent > 0 ? '+' : ''}}{{trial.benchmarkPercent | number:'1.2-2'}}% to {{trial.benchmarkOn | date:'d MMM'}}</span>
+      } @else { <strong>—</strong><span class="muted">From the day after the start</span> }
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>By strategy</h2>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th scope="col">Strategy</th><th scope="col" class="number">Suggestions</th><th scope="col" class="number">Traded</th><th scope="col" class="number">In profit</th><th scope="col" class="number">Result after charges</th><th scope="col">Past test, average per trade</th></tr></thead>
+        <tbody>
+          @for (row of trial.strategies; track row.strategy) {
+            <tr><th scope="row">{{names[row.strategy]}}</th><td class="number">{{row.score.suggestions}}</td><td class="number">{{row.score.traded}}</td><td class="number">{{row.score.winners}}</td>
+              <td class="number">{{row.score.traded ? (row.score.netPnl | currency:'INR':'symbol':'1.0-0') : '—'}}</td>
+              <td>@if (row.past; as past) { {{past.averageNetPnl | currency:'INR':'symbol':'1.0-0'}} over {{past.trades | number}} trades, {{past.winPercent}}% in profit } @else { Too few trades to judge }</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">For an idea that did better in past tests, see <a routerLink="/scanner-history/monthly-momentum">Monthly momentum</a>. It buys and holds, so two weeks cannot judge it.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Suggestions</h2>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th scope="col">Time (IST)</th><th scope="col">Stock</th><th scope="col">Direction</th><th scope="col">Outcome</th><th scope="col" class="number">Result after charges</th><th scope="col">Strategy</th><th scope="col" class="number">Entry range</th><th scope="col" class="number">Stop</th><th scope="col" class="number">Target</th><th scope="col" class="number">Entry and exit</th></tr></thead>
+        <tbody>
+          @for (row of trial.suggestions; track row.suggestedAt + row.symbol + row.strategy) {
+            <tr><td>{{row.suggestedAt | date:'d MMM HH:mm':'+0530'}}</td><th scope="row">{{row.symbol}}</th><td>{{row.type === 'WATCH_LONG' ? 'Long' : 'Short'}}</td><td>{{statuses[row.status]}}</td><td class="number">{{(row.netPnl | currency:'INR':'symbol':'1.0-0') ?? '—'}}</td><td>{{names[row.strategy]}}</td>
+              <td class="number">{{row.entryLow | number:'1.2-2'}}–{{row.entryHigh | number:'1.2-2'}}</td><td class="number">{{row.stop | number:'1.2-2'}}</td><td class="number">{{row.target | number:'1.2-2'}}</td>
+              <td class="number">@if (row.entry !== null) { {{row.entry | number:'1.2-2'}} to {{row.exit | number:'1.2-2'}} } @else { — }</td></tr>
+          } @empty { <tr><td colspan="10" class="muted">No suggestions yet. They appear while the live monitor runs during market hours.</td></tr> }
+        </tbody>
+      </table>
+    </div>
+  </section>
+} @else if (!error()) {
+  <p class="muted" role="status">Loading…</p>
+}

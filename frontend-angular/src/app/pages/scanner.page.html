@@ -35,7 +35,7 @@
 <section class="panel watch-alerts" aria-label="Watch notifications">
   <div>
     <h2>Watch notifications</h2>
-    <p class="muted">Get WATCH LONG and WATCH SHORT alerts. Enable mobile push for notifications when QuantPilot is closed.</p>
+    <p class="muted">Get a WATCH LONG or WATCH SHORT alert with an entry range, stop and target. Enable mobile push for notifications when QuantPilot is closed.</p>
     @if (watchAlerts.message(); as message) { <p class="muted" role="status">{{message}}</p> }
     @if (watchAlerts.mobileMessage(); as message) { <p class="muted" role="status">{{message}}</p> }
   </div>
@@ -57,24 +57,24 @@
   </div>
 </section>
 
-<section class="panel manual-setups" aria-label="Qualified manual setups">
-  <h2>Qualified manual setups</h2>
-  <p class="muted">Intraday pullbacks use five-minute candles. Swing pullbacks use completed daily candles. Check the entry range at your current quote before placing a manual order.</p>
-  <div class="manual-setups-scroll table-wrap" tabindex="0" role="region" aria-label="Pullback entry and exit levels">
+<section class="panel manual-setups" aria-label="Watch suggestions">
+  <h2>Watch suggestions</h2>
+  <p class="muted">Place these yourself in Kite only while the price is inside the entry range. Close 5m trades the same day. <a routerLink="/scanner-history/suggestion-trial">See how suggestions have done</a>.</p>
+  <div class="manual-setups-scroll table-wrap" tabindex="0" role="region" aria-label="Suggested entry and exit levels">
     <table class="data-table">
       <thead><tr><th scope="col">Symbol</th><th scope="col">Setup</th><th scope="col">Direction</th><th scope="col">Qualified (IST)</th>
         <th scope="col">Entry range</th><th scope="col">Stop-loss</th><th scope="col">Target</th><th scope="col">Est. reward/risk</th><th scope="col">Last quote status</th></tr></thead>
       <tbody>
         @for (row of manualSetups() ?? []; track row.instrumentToken + row.candleStart + row.strategy) {
           <tr><th scope="row">{{row.symbol}}</th>
-            <td>{{pullbackNames[row.strategy ?? '']}} · {{row.timeframe}}</td>
+            <td>{{suggestionNames[row.strategy]}} · {{row.timeframe}}</td>
             <td>{{row.type.replace('_', ' ')}}</td><td>{{row.generatedAt | date:'HH:mm:ss':'+0530'}}</td>
             <td>{{row.entryLow | currency:'INR':'symbol':'1.2-4'}}–{{row.entryHigh | currency:'INR':'symbol':'1.2-4'}}</td>
             <td>{{row.invalidationReference | currency:'INR':'symbol':'1.2-4'}}</td><td>{{row.targetPrice | currency:'INR':'symbol':'1.2-4'}}</td>
             <td>{{row.rewardToRisk}}:1</td><td>{{entryStatus(row)}}</td>
           </tr>
         } @empty {
-          <tr><td colspan="9" class="muted">{{manualSetups() === null ? 'Qualified setups unavailable.' : 'No manual setups have qualified today.'}}</td></tr>
+          <tr><td colspan="9" class="muted">{{manualSetups() === null ? 'Suggestions unavailable.' : 'No suggestions yet today.'}}</td></tr>
         }
       </tbody>
     </table>
@@ -84,6 +84,7 @@
 
 <section class="panel list-panel setups-panel">
   <h2><qp-icon name="trend" /> Trade setups</h2>
+  <p class="muted">Raw scanner breakouts, before any confirmation. These are not suggestions and are not scored.</p>
   <div class="page-content" tabindex="0" role="region" aria-label="Trade setup results">
   @if (signals(); as page) {
     @if (page.items.length) {

@@ -9,6 +9,7 @@ import com.dileephl.marketscanner.service.MarketSessionService;
 import com.dileephl.marketscanner.service.SignalEngine.Candle;
 import com.dileephl.marketscanner.service.live.ManualPullbackRules.Setup;
 import com.dileephl.marketscanner.service.live.ManualPullbackRules.Strategy;
+import com.dileephl.marketscanner.service.strategy.OpeningRangeRetest;
 
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Comparator;
@@ -32,6 +34,11 @@ import java.util.concurrent.Executors;
 @Service
 public class ManualSetupService {
     private static final ZoneOffset INDIA = ZoneOffset.ofHoursMinutes(5, 30);
+    private static final LocalTime OPEN = LocalTime.of(9, 15);
+    /** Lets the provider publish the first five-minute candle. */
+    private static final LocalTime LEADERS_READY = LocalTime.of(9, 20, 10);
+    /** Fourteen earlier sessions, with room for weekends and holidays. */
+    private static final int LEADER_HISTORY_DAYS = 35;
 
     private final JdbcTemplate database;
     private final MarketDataProvider marketData;
@@ -42,6 +49,10 @@ public class ManualSetupService {
     private final Map<Long, SessionPrices> seenPrices = new HashMap<>();
     private final Map<Long, DailySetup> swing = new ConcurrentHashMap<>();
     private final Set<String> queued = ConcurrentHashMap.newKeySet();
+    private final Map<Long, Setup> leaders = new ConcurrentHashMap<>();
+    private volatile Set<Long> monitored = Set.of();
+    private volatile OffsetDateTime leadersRetryAt;
+    private boolean leadersRequested;
     private LocalDate activeDate;
 
     public ManualSetupService(JdbcTemplate database, MarketDataProvider marketData, MarketSessionService marketSession) {
@@ -53,6 +64,14 @@ public class ManualSetupService {
     public void reset() {
         intraday.clear();
         seenPrices.clear();
+        monitored = Set.of();
+        leaders.clear();
+        leadersRequested = false;
+    }
+
+    /** Names every stock being monitored, so the opening-volume ranking can compare them. */
+    public void monitorStarted(Set<Long> tokens) {
+        monitored = Set.copyOf(tokens);
     }
 
     public void seedSession(long token, List<Candle> candles) {
@@ -69,6 +88,13 @@ public class ManualSetupService {
         else intraday.put(token, setup);
     }
 
+    /** Turns a confirmed retest into a suggestion with prices. It never reaches order routing. */
+    public void onConfirmedRetest(String symbol, LiveMarketTick tick, OpeningRangeRetest.Setup retest, Candle candle) {
+        Setup setup = ManualPullbackRules.confirmedRetest(retest.side(), candle.timestamp(), candle.close(),
+                retest.level());
+        if (setup != null) qualify(symbol, tick, setup, OffsetDateTime.now(INDIA));
+    }
+
     public void onTick(String symbol, LiveMarketTick tick) {
         OffsetDateTime time = tick.timestamp().withOffsetSameInstant(INDIA);
         OffsetDateTime now = OffsetDateTime.now(INDIA);
@@ -78,7 +104,10 @@ public class ManualSetupService {
             activeDate = date;
             queued.clear();
             swing.entrySet().removeIf(entry -> !entry.getValue().date().equals(date));
+            leaders.clear();
+            leadersRequested = false;
         }
+        requestLeaders(now);
 
         long token = tick.instrumentToken();
         BigDecimal traded = tick.price();
@@ -92,6 +121,11 @@ public class ManualSetupService {
                 qualify(symbol, tick, setup, now);
             }
         }
+        Setup leader = leaders.get(token);
+        if (leader != null) {
+            if (leader.invalidated(tick.price())) leaders.remove(token);
+            else if (marketSession.isNewEntryAllowed(time)) qualify(symbol, tick, leader, now);
+        }
         DailySetup daily = swing.get(token);
         if (daily == null || (daily.retryAt() != null && !now.isBefore(daily.retryAt()))) {
             swing.put(token, new DailySetup(date, null, null));
@@ -102,6 +136,47 @@ public class ManualSetupService {
             }
             else qualify(symbol, tick, daily.setup(), now);
         }
+    }
+
+    private void requestLeaders(OffsetDateTime now) {
+        boolean retry = leadersRetryAt != null && !now.isBefore(leadersRetryAt);
+        if ((leadersRequested && !retry) || now.toLocalTime().isBefore(LEADERS_READY) || monitored.isEmpty()) return;
+        leadersRequested = true;
+        leadersRetryAt = null;
+        Set<Long> tokens = monitored;
+        dailyReader.submit(() -> loadLeaders(tokens, now.toLocalDate()));
+    }
+
+    private void loadLeaders(Set<Long> tokens, LocalDate date) {
+        try {
+            Map<Long, List<Candle>> history = new HashMap<>();
+            for (long token : tokens) {
+                if (tokens != monitored) return;
+                history.put(token, marketData.historicalCandles(token, CandleInterval.FIVE_MINUTE,
+                        date.minusDays(LEADER_HISTORY_DAYS).atStartOfDay().atOffset(INDIA), OffsetDateTime.now(INDIA)));
+            }
+            var found = new HashMap<Long, Setup>();
+            for (var leader : OpeningVolumeLeaders.rank(history, date, OPEN)) {
+                if (stillWaiting(leader.setup(), history.get(leader.token()), date)) {
+                    found.put(leader.token(), leader.setup());
+                }
+            }
+            if (tokens == monitored) leaders.putAll(found);
+        } catch (RuntimeException error) {
+            log.warn("Could not rank opening volume; trying again in a minute", error);
+            leadersRetryAt = OffsetDateTime.now(INDIA).plusMinutes(1);
+        }
+    }
+
+    /** After a mid-session start, drops a breakout that has already happened or failed. */
+    private boolean stillWaiting(Setup setup, List<Candle> candles, LocalDate date) {
+        return candles.stream()
+                .filter(candle -> candle.timestamp().toLocalDate().equals(date)
+                        && candle.timestamp().isAfter(setup.candleStart()))
+                .noneMatch(candle -> setup.invalidated(candle.low()) || setup.invalidated(candle.high())
+                        || (marketSession.isNewEntryAllowed(candle.timestamp())
+                                && candle.low().compareTo(setup.entryHigh()) <= 0
+                                && candle.high().compareTo(setup.entryLow()) >= 0));
     }
 
     private void loadSwing(long token, LocalDate date) {

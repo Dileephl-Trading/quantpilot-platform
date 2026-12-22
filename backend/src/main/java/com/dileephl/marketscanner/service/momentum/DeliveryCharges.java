@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 
 /** Zerodha equity-delivery charges on NSE, from zerodha.com/charges as of December 2026. */
-final class DeliveryCharges {
+public final class DeliveryCharges {
     private static final BigDecimal STT = new BigDecimal("0.001");
     private static final BigDecimal STAMP_ON_BUY = new BigDecimal("0.00015");
     // NSE 0.00307% plus SEBI Rs 10 per crore, with 18% GST on both.
@@ -14,11 +14,11 @@ final class DeliveryCharges {
 
     private DeliveryCharges() {}
 
-    static BigDecimal onBuy(BigDecimal value) {
+    public static BigDecimal onBuy(BigDecimal value) {
         return rupees(value.multiply(STT.add(STAMP_ON_BUY).add(EXCHANGE.multiply(GST))));
     }
 
-    static BigDecimal onSell(BigDecimal value) {
+    public static BigDecimal onSell(BigDecimal value) {
         return rupees(value.multiply(STT.add(EXCHANGE.multiply(GST))).add(DEPOSITORY_PER_SALE));
     }
 
