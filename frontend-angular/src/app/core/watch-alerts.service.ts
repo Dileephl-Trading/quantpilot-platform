@@ -8,17 +8,19 @@ export interface WatchAlert {
   type: 'WATCH_LONG' | 'WATCH_SHORT';
   candleStart: string;
   generatedAt: string;
-  referencePrice: number | null;
-  invalidationReference: number | null;
-  strategy: string | null;
-  timeframe: string | null;
-  entryLow: number | null;
-  entryHigh: number | null;
-  targetPrice: number | null;
-  rewardToRisk: number | null;
+  referencePrice: number;
+  invalidationReference: number;
+  strategy: string;
+  timeframe: string;
+  entryLow: number;
+  entryHigh: number;
+  targetPrice: number;
+  rewardToRisk: number;
 }
 
-export const pullbackNames: Record<string, string> = {
+export const suggestionNames: Record<string, string> = {
+  OPENING_VOLUME_BREAKOUT: 'Opening volume breakout',
+  CONFIRMED_RETEST: 'Confirmed breakout retest',
   INTRADAY_PULLBACK: 'Intraday trend pullback',
   SWING_PULLBACK: 'Daily swing pullback'
 };
@@ -246,26 +248,19 @@ export class WatchAlertsService {
   }
 
   private key(row: WatchAlert) {
-    return `quantpilot:${row.instrumentToken}:${new Date(row.candleStart).getTime()}:${row.type}:${row.strategy ?? 'scanner'}`;
+    return `quantpilot:${row.instrumentToken}:${new Date(row.candleStart).getTime()}:${row.type}:${row.strategy}`;
   }
 
   private async show(row: WatchAlert, tag: string) {
-    const levels = row.strategy && row.entryLow != null && row.entryHigh != null
-        && row.invalidationReference != null && row.targetPrice != null
-      ? [
-          `${pullbackNames[row.strategy] ?? row.strategy} (${row.timeframe})`,
-          `Entry ${price.format(row.entryLow)}–${price.format(row.entryHigh)}`,
-          `SL ${price.format(row.invalidationReference)}`,
-          `Target ${price.format(row.targetPrice)}`,
-          `Est. reward/risk ${row.rewardToRisk}:1`
-        ]
-      : [
-          'Scanner watch',
-          row.referencePrice == null ? '' : `Signal price ${price.format(row.referencePrice)}`,
-          row.invalidationReference == null ? '' : `Invalidation ${price.format(row.invalidationReference)}`
-        ];
+    const levels = [
+      `${suggestionNames[row.strategy] ?? row.strategy} (${row.timeframe})`,
+      `Entry ${price.format(row.entryLow)}–${price.format(row.entryHigh)}`,
+      `SL ${price.format(row.invalidationReference)}`,
+      `Target ${price.format(row.targetPrice)}`,
+      `Est. reward/risk ${row.rewardToRisk}:1`
+    ];
     const title = `${row.symbol} · ${row.type.replace('_', ' ')}`;
-    const options = { body: levels.filter(Boolean).join(' · '), tag };
+    const options = { body: levels.join(' · '), tag };
     try {
       if ('serviceWorker' in navigator) {
         const worker = await this.getWorker();

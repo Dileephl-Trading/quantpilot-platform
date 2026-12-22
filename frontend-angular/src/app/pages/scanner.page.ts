@@ -5,7 +5,7 @@ import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatPaginatorModule } from '@angular/material/paginator';
 import { ApiService } from '../core/api.service';
-import { WatchAlertsService, WatchAlert, pullbackNames } from '../core/watch-alerts.service';
+import { WatchAlertsService, WatchAlert, suggestionNames } from '../core/watch-alerts.service';
 import { IconComponent } from '../components/icon.component';
 import { Candle, LiveFeed } from '../models/overview';
 
@@ -28,7 +28,7 @@ export class ScannerPage {
   private readonly api = inject(ApiService);
   readonly watchAlerts = inject(WatchAlertsService);
   readonly manualSetups = signal<WatchAlert[] | null>(null);
-  readonly pullbackNames = pullbackNames;
+  readonly suggestionNames = suggestionNames;
   readonly feed = signal<Feed | null>(null);
   readonly startup = signal<StartupStatus | null>(null);
   readonly startupSteps = computed(() => {
@@ -94,11 +94,13 @@ export class ScannerPage {
   }
 
   entryStatus(row: WatchAlert) {
-    if (row.strategy === 'INTRADAY_PULLBACK' && Date.now() >= Date.parse(row.candleStart) + 10 * 60_000) {
+    const expiry = row.strategy === 'INTRADAY_PULLBACK' ? Date.parse(row.candleStart) + 10 * 60_000
+      : row.strategy === 'SWING_PULLBACK' ? Infinity : Date.parse(row.generatedAt) + 6 * 60_000;
+    if (Date.now() >= expiry) {
       return 'Expired';
     }
     const latest = this.feed()?.latestPrices?.[row.instrumentToken];
-    if (this.feed()?.state !== 'CONNECTED' || latest == null || row.entryLow == null || row.entryHigh == null) {
+    if (this.feed()?.state !== 'CONNECTED' || latest == null) {
       return 'Quote unavailable';
     }
     if (row.type === 'WATCH_LONG' ? latest > row.entryHigh : latest < row.entryLow) {

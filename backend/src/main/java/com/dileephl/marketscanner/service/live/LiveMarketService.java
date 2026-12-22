@@ -412,6 +412,7 @@ public class LiveMarketService {
                     signalEngine);
         }
         Set<Long> tokens = Set.copyOf(symbolsByToken.keySet());
+        manualSetups.monitorStarted(tokens);
         liveFeed.start(tokens, this::acceptTick);
         clearStartupHistory();
         if (paper.enabled()) {
@@ -484,16 +485,11 @@ public class LiveMarketService {
         return currentSignalsPage(symbolFilter, typeFilter, 0, safeLimit).items();
     }
 
+    /** Only suggestions with an entry range, stop and target. Unconfirmed breakouts stay on the monitor. */
     @Transactional(readOnly = true)
     public List<WatchAlertView> recentWatchAlerts() {
         OffsetDateTime cutoff = OffsetDateTime.now(INDIA_OFFSET).minusMinutes(2);
-        var rows = new ArrayList<>(manualSetups.since(cutoff, Integer.MAX_VALUE));
-        signalRepository.findByGeneratedAtAfterOrderByGeneratedAtDesc(cutoff).stream()
-                .filter(signal -> ACTIONABLE_EVALUATIONS.contains(signal.getSignalType()))
-                .map(signal -> WatchAlertView.scanner(LiveSignalView.from(signal)))
-                .forEach(rows::add);
-        rows.sort(Comparator.comparing(WatchAlertView::generatedAt).reversed());
-        return rows;
+        return manualSetups.since(cutoff, Integer.MAX_VALUE);
     }
 
     @Transactional(readOnly = true)
@@ -744,6 +740,10 @@ public class LiveMarketService {
                             reasons));
         }
         if (entryAllowed) {
+            if (activeInterval == CandleInterval.FIVE_MINUTE
+                    && marketSessionService.isNewEntryAllowed(completionTick.timestamp())) {
+                manualSetups.onConfirmedRetest(symbol, completionTick, retest.setup(), candle);
+            }
             CandleInterval interval = activeInterval;
             long generation = subscription;
             executionExecutor.submit(

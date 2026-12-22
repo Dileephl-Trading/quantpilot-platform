@@ -2,6 +2,7 @@ package com.dileephl.marketscanner.service.live;
 
 import com.dileephl.marketscanner.model.OrderSide;
 import com.dileephl.marketscanner.service.SignalEngine.Candle;
+import com.dileephl.marketscanner.util.IntradayTradeEconomics;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -11,10 +12,13 @@ import java.util.List;
 final class ManualPullbackRules {
     private static final BigDecimal TWO = BigDecimal.TWO;
     private static final BigDecimal THREE = BigDecimal.valueOf(3);
+    private static final BigDecimal FOUR = BigDecimal.valueOf(4);
 
     enum Strategy {
         INTRADAY_PULLBACK("5m", "0.001"),
-        SWING_PULLBACK("Daily", "0.0015");
+        SWING_PULLBACK("Daily", "0.0015"),
+        CONFIRMED_RETEST("5m", "0.001"),
+        OPENING_VOLUME_BREAKOUT("5m", "0.001");
 
         final String timeframe;
         final BigDecimal costPerSide;
@@ -61,6 +65,35 @@ final class ManualPullbackRules {
         return shortEntry
                 ? setup(strategy, OrderSide.SELL, confirmation, pullback.low(), pullback.high(), trend.low())
                 : null;
+    }
+
+    /** Prices a confirmed opening-range retest: stop at the breakout level, target twice the risk. */
+    static Setup confirmedRetest(OrderSide side, OffsetDateTime candleStart, BigDecimal close, BigDecimal level) {
+        BigDecimal risk = close.subtract(level);
+        BigDecimal target = close.add(risk.multiply(TWO));
+        long quantity = SuggestionOutcome.quantity(close);
+        if (risk.signum() == 0 || target.signum() <= 0
+                || IntradayTradeEconomics.entryBlock(close, level, target, side, quantity).isPresent()) return null;
+        BigDecimal better = close.subtract(risk.divide(TWO));
+        BigDecimal worse = close.add(risk.divide(FOUR));
+        return new Setup(Strategy.CONFIRMED_RETEST, side, candleStart, better.min(worse), better.max(worse), level,
+                target);
+    }
+
+    /** Follows the first five-minute candle: enter as price leaves it, stop at its other end, target twice the risk. */
+    static Setup openingBreakout(Candle opening) {
+        int direction = opening.close().compareTo(opening.open());
+        if (direction == 0) return null;
+        OrderSide side = direction > 0 ? OrderSide.BUY : OrderSide.SELL;
+        BigDecimal trigger = direction > 0 ? opening.high() : opening.low();
+        BigDecimal stop = direction > 0 ? opening.low() : opening.high();
+        BigDecimal risk = trigger.subtract(stop);
+        BigDecimal target = trigger.add(risk.multiply(TWO));
+        if (target.signum() <= 0 || IntradayTradeEconomics.entryBlock(trigger, stop, target, side,
+                SuggestionOutcome.quantity(trigger)).isPresent()) return null;
+        BigDecimal worse = trigger.add(risk.divide(FOUR));
+        return new Setup(Strategy.OPENING_VOLUME_BREAKOUT, side, opening.timestamp(), trigger.min(worse),
+                trigger.max(worse), stop, target);
     }
 
     private static Setup setup(Strategy strategy, OrderSide side, Candle confirmation, BigDecimal trigger,

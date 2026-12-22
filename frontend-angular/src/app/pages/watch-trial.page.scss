@@ -1,0 +1,31 @@
+.panel, .metrics { margin-block: 8px 12px; }
+.panel h2 { margin: 0; }
+.panel h2 + .table-wrap { margin-top: 10px; }
+
+.heading, .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.heading { justify-content: space-between; }
+summary { cursor: pointer; }
+a { color: var(--accent-primary); }
+
+.warning {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--market-down-subtle);
+  color: var(--market-down);
+  overflow-wrap: anywhere;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+
+  .panel { display: grid; align-content: start; gap: 2px; margin: 0; }
+  strong { font-size: 1.25rem; }
+}

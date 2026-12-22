@@ -46,8 +46,7 @@ class WatchPushDelivery {
             return;
         }
         var alerts = liveMarket.recentWatchAlerts().stream()
-                .sorted(Comparator.comparing((WatchAlertView alert) -> alert.strategy() == null)
-                        .thenComparing(WatchAlertView::generatedAt, Comparator.reverseOrder()))
+                .sorted(Comparator.comparing(WatchAlertView::generatedAt).reversed())
                 .toList();
         int sent = 0;
         for (var alert : alerts) {
@@ -117,28 +116,20 @@ class WatchPushDelivery {
     static Message message(WatchAlertView alert) {
         String strategy = alert.strategy();
         String tag = "quantpilot:" + alert.instrumentToken() + ":" + alert.candleStart().toInstant().toEpochMilli()
-                + ":" + alert.type() + ":" + (strategy == null ? "scanner" : strategy);
+                + ":" + alert.type() + ":" + strategy;
         String title = alert.symbol() + " · " + alert.type().replace('_', ' ');
-        String body;
-        if (strategy == null) {
-            body = "Scanner watch" + level("Signal price", alert.referencePrice())
-                    + level("Invalidation", alert.invalidationReference());
-        } else {
-            String label = switch (strategy) {
-                case "INTRADAY_PULLBACK" -> "Intraday trend pullback";
-                case "SWING_PULLBACK" -> "Daily swing pullback";
-                default -> strategy;
-            };
-            body = label + " (" + alert.timeframe() + ") · Entry " + inr(alert.entryLow())
-                    + "–" + inr(alert.entryHigh()) + level("SL", alert.invalidationReference())
-                    + level("Target", alert.targetPrice()) + " · Est. reward/risk "
-                    + alert.rewardToRisk().stripTrailingZeros().toPlainString() + ":1";
-        }
+        String label = switch (strategy) {
+            case "INTRADAY_PULLBACK" -> "Intraday trend pullback";
+            case "SWING_PULLBACK" -> "Daily swing pullback";
+            case "CONFIRMED_RETEST" -> "Confirmed breakout retest";
+            case "OPENING_VOLUME_BREAKOUT" -> "Opening volume breakout";
+            default -> strategy;
+        };
+        String body = label + " (" + alert.timeframe() + ") · Entry " + inr(alert.entryLow())
+                + "–" + inr(alert.entryHigh()) + " · SL " + inr(alert.invalidationReference())
+                + " · Target " + inr(alert.targetPrice()) + " · Est. reward/risk "
+                + alert.rewardToRisk().stripTrailingZeros().toPlainString() + ":1";
         return new Message(title, body, tag);
-    }
-
-    private static String level(String label, BigDecimal price) {
-        return price == null ? "" : " · " + label + " " + inr(price);
     }
 
     private static String inr(BigDecimal price) {
