@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="site_host" translatable="false">trade.quantpilotplatform.com</string>
+    <string name="site_url" translatable="false">https://trade.quantpilotplatform.com/</string>
+    <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://trade.quantpilotplatform.com\"}}]</string>
+    <color name="chrome_color">#62009C</color>
+</resources>

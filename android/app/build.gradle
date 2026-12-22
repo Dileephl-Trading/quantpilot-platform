@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.quantpilotplatform.trade'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.quantpilotplatform.trade'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+        manifestPlaceholders = [appLabel: 'QuantPilot']
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.preview'
+            manifestPlaceholders = [appLabel: 'QuantPilot Preview']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+}

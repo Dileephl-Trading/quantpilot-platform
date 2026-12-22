@@ -227,6 +227,8 @@ On the production HTTPS site, sign in on your phone and open **Live Monitor → 
 
 To activate delivery, configure the backend with `WATCH_PUSH_ENABLED=true`, a `WATCH_PUSH_SUBJECT` contact such as `mailto:ops@example.com`, and a stable URL-safe Base64 VAPID key pair in `WATCH_PUSH_PUBLIC_KEY` and `WATCH_PUSH_PRIVATE_KEY`. Generate the pair with the [Web Push library CLI](https://github.com/web-push-libs/webpush-java#usage) or an equivalent VAPID tool. Keep the private key in server secrets. Replacing the pair requires devices to enable mobile push again. The backend needs outbound HTTPS to the browser push services.
 
+The [Android launcher](android/README.md) opens the same hosted frontend and uses the same Web Push settings.
+
 Live monitoring and local watchlist endpoints
 
 | Endpoint | Purpose |
