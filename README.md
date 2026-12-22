@@ -173,6 +173,17 @@ A fixed 22-stock NSE watchlist was replayed on [public Upstox minute candles](ht
 
 The two short-horizon experiments lost money at both cost levels and in each holdout calendar month, including the partial November period. The unranked opening breakout lost about ₹2,184 at 3 bps after excluding its best holdout session. The results describe this basket and replay model. The basket was selected from a later watchlist, and minute candles approximate executable fills.
 
+## Monthly momentum (paper only)
+
+Open **Scanner History → Monthly momentum** and start it with a paper capital amount. It runs a simulated delivery portfolio beside the same money held in the NIFTY 50. The code in `service/momentum` reads daily candles and writes its own `momentum_paper_*` tables. It does not depend on any order-routing class, and a test enforces that.
+
+- Every 21 trading sessions it takes the 200 NSE stocks with the highest median turnover over 60 sessions. It ranks them by the return from 252 to 21 sessions ago, divided by 60-session volatility.
+- It holds up to 20 stocks, skipping any whose single share costs more than one-twentieth of the portfolio. A holding stays while it ranks in the top 40.
+- Rankings use closes up to the previous session. Fills use the next session's opening price with 0.1% slippage and Zerodha delivery charges. Taxes and dividends are excluded.
+- Prices load outside market hours while Kite is connected. Results appear the day after each session, and missed sessions are caught up from history. A review reads one year of prices for every NSE stock, which can take about 20 minutes.
+
+In a backtest from January 2020 to 13 November 2026, a version of this rule returned about 24% a year before tax, with a fall of about 40%. The NIFTY 50 returned 11.1% a year without dividends. The data left out stocks delisted before 2026, so the backtest is too favourable. The official NIFTY200 Momentum 30 index, a related rule, returned 15.4% a year over the same period.
+
 ## Zerodha Kite Connect readiness
 
 The project contains a provider-neutral market-data boundary plus a Zerodha Kite implementation. Market data and broker execution are separate capabilities. Before obtaining Kite credentials, the **Market data** dashboard page reports `NOT_CONFIGURED` and makes no outbound request; broker routing remains locked by default.

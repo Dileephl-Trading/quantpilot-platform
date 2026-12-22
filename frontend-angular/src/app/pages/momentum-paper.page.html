@@ -1,0 +1,111 @@
+<h1>Monthly momentum</h1>
+<p class="muted">Paper only. This portfolio is simulated and cannot place orders with Zerodha.</p>
+@if (error()) { <p role="alert">{{error()}}</p> }
+
+@if (view(); as paper) {
+  <section class="panel">
+    <div class="heading">
+      <h2>{{ {NOT_STARTED: 'Not started', RUNNING: 'Running', UPDATING: 'Updating', PAUSED: 'Paused'}[paper.status] }}</h2>
+      @if (paper.status === 'PAUSED') {
+        <button mat-flat-button type="button" (click)="start()">Resume</button>
+      } @else if (paper.status !== 'NOT_STARTED') {
+        <button mat-stroked-button type="button" (click)="pause()">Pause</button>
+      }
+    </div>
+    @if (paper.message) { <p [attr.role]="paper.lastUpdateFailed ? 'alert' : 'status'">{{paper.message}}</p> }
+    @if (paper.status === 'NOT_STARTED') {
+      <form class="start" (ngSubmit)="start()" #startForm="ngForm">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Paper capital (₹)</mat-label>
+          <input matInput type="number" name="capital" [(ngModel)]="capital" min="50000" max="10000000" step="1000" required>
+        </mat-form-field>
+        <button mat-flat-button type="submit" [disabled]="startForm.invalid">Start paper portfolio</button>
+      </form>
+    } @else if (!paper.valuedOn) {
+      <p class="muted">The first purchases use the opening prices of the next trading session after {{paper.startedOn | date:'d MMM y'}}. They appear here the following day.</p>
+    } @else {
+      <p class="muted">Valued at the close on {{paper.valuedOn | date:'d MMM y'}} · Last review {{paper.lastReview | date:'d MMM y'}} · Next review in {{paper.sessionsToReview}} trading {{paper.sessionsToReview === 1 ? 'day' : 'days'}}</p>
+    }
+    <details>
+      <summary>How it works</summary>
+      <p>Every 21 trading days it ranks the 200 most traded NSE stocks by past-year return, leaving out the latest month, divided by recent volatility. It holds up to 20 stocks and keeps each one while it stays in the top 40.</p>
+      <p>Trades use the opening price with 0.1% slippage and Zerodha delivery charges. Taxes and dividends are not included. The NIFTY 50 line assumes the same money was invested at the first session's opening level, with no costs.</p>
+      <p>Prices load outside market hours while Kite is connected. A review checks every NSE stock and can take about 20 minutes.</p>
+    </details>
+  </section>
+
+  @if (paper.valuedOn) {
+    <section class="metrics" aria-label="Portfolio summary">
+      <div class="panel"><span class="muted">Paper portfolio</span><strong>{{paper.portfolioValue | currency:'INR':'symbol':'1.0-0'}}</strong><span>{{paper.portfolioReturnPercent! > 0 ? '+' : ''}}{{paper.portfolioReturnPercent | number:'1.2-2'}}%</span></div>
+      <div class="panel"><span class="muted">Same money in NIFTY 50</span><strong>{{paper.benchmarkValue | currency:'INR':'symbol':'1.0-0'}}</strong><span>{{paper.benchmarkReturnPercent! > 0 ? '+' : ''}}{{paper.benchmarkReturnPercent | number:'1.2-2'}}%</span></div>
+      <div class="panel"><span class="muted">Deepest fall from a high</span><strong>{{paper.deepestFallPercent | number:'1.2-2'}}%</strong></div>
+      <div class="panel"><span class="muted">Charges so far</span><strong>{{paper.totalCharges | currency:'INR':'symbol':'1.0-0'}}</strong><span class="muted">Cash {{paper.cash | currency:'INR':'symbol':'1.0-0'}}</span></div>
+    </section>
+
+    @if (chart(); as plot) {
+      <section class="panel">
+        <div class="heading">
+          <h2>Return since start</h2>
+          <div class="legend"><span><i class="portfolio"></i>Paper portfolio</span><span><i class="benchmark"></i>NIFTY 50</span></div>
+        </div>
+        <div class="chart">
+          <div class="ticks" aria-hidden="true">@for (tick of plot.ticks; track $index) { <span>{{tick | number:'1.1-1'}}%</span> }</div>
+          <svg [attr.viewBox]="viewBox" preserveAspectRatio="none" tabindex="0" role="img"
+            [attr.aria-label]="'Return since start: paper portfolio ' + paper.portfolioReturnPercent + '%, NIFTY 50 ' + paper.benchmarkReturnPercent + '%'"
+            (pointermove)="hover($event)" (pointerleave)="hovered.set(null)" (blur)="hovered.set(null)"
+            (keydown.arrowleft)="step(-1, $event)" (keydown.arrowright)="step(1, $event)">
+            <line class="zero" x1="0" [attr.x2]="width" [attr.y1]="plot.zero" [attr.y2]="plot.zero" />
+            <path class="benchmark" [attr.d]="plot.benchmark" />
+            <path class="portfolio" [attr.d]="plot.portfolio" />
+            @if (hoveredPoint(); as point) { <line class="cursor" [attr.x1]="point.x" [attr.x2]="point.x" y1="0" [attr.y2]="height" /> }
+          </svg>
+        </div>
+        <p class="readout muted" aria-live="polite">
+          @if (hoveredPoint(); as point) {
+            {{point.date | date:'d MMM y'}} · Paper portfolio {{point.portfolio | number:'1.2-2'}}% · NIFTY 50 {{point.benchmark | number:'1.2-2'}}%
+          } @else {
+            {{plot.points[0].date | date:'d MMM y'}} to {{paper.valuedOn | date:'d MMM y'}}
+          }
+        </p>
+      </section>
+    }
+
+    <section class="panel">
+      <h2>Holdings</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th scope="col">Stock</th><th scope="col">Bought</th><th scope="col" class="number">Quantity</th><th scope="col" class="number">Cost</th><th scope="col" class="number">Last price</th><th scope="col" class="number">Value</th><th scope="col" class="number">Gain or loss</th></tr></thead>
+          <tbody>
+            @for (row of paper.holdings; track row.symbol) {
+              <tr>
+                <td><strong>{{row.symbol}}</strong></td><td>{{row.boughtOn | date:'d MMM y'}}</td><td class="number">{{row.quantity | number}}</td>
+                <td class="number">{{row.cost | currency:'INR'}}</td>
+                <td class="number">{{row.lastPrice | currency:'INR'}} @if (row.lastPriceOn !== paper.valuedOn) { <small>from {{row.lastPriceOn | date:'d MMM y'}}</small> }</td>
+                <td class="number">{{row.value | currency:'INR'}}</td><td class="number">{{row.unrealisedPnl | currency:'INR'}}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Recent paper trades</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th scope="col">Date</th><th scope="col">Stock</th><th scope="col">Side</th><th scope="col" class="number">Quantity</th><th scope="col" class="number">Price</th><th scope="col" class="number">Charges</th><th scope="col" class="number">Gain or loss</th></tr></thead>
+          <tbody>
+            @for (row of paper.trades; track row.date + row.symbol + row.side) {
+              <tr>
+                <td>{{row.date | date:'d MMM y'}}</td><td><strong>{{row.symbol}}</strong></td><td>{{row.side === 'BUY' ? 'Buy' : 'Sell'}}</td><td class="number">{{row.quantity | number}}</td>
+                <td class="number">{{row.price | currency:'INR'}}</td><td class="number">{{row.charges | currency:'INR'}}</td><td class="number">{{(row.realisedPnl | currency:'INR') ?? '—'}}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+} @else if (!error()) {
+  <p class="muted" role="status">Loading…</p>
+}
