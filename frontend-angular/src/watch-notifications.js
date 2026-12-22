@@ -1,5 +1,19 @@
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+self.addEventListener('push', event => {
+  let alert;
+  try {
+    alert = event.data?.json();
+  } catch {
+    return;
+  }
+  if (typeof alert?.title !== 'string' || typeof alert.body !== 'string'
+      || typeof alert.tag !== 'string' || !alert.tag.startsWith('quantpilot:')) return;
+  event.waitUntil(self.registration.showNotification(alert.title, {
+    body: alert.body,
+    tag: alert.tag
+  }));
+});
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {

@@ -44,6 +44,11 @@ management:
         enabled: true
 
 scanner:
+  watch-push:
+    enabled: ${WATCH_PUSH_ENABLED:false}
+    subject: ${WATCH_PUSH_SUBJECT:}
+    public-key: ${WATCH_PUSH_PUBLIC_KEY:}
+    private-key: ${WATCH_PUSH_PRIVATE_KEY:}
   live-execution:
     enabled: ${LIVE_EXECUTION_ENABLED:false}
   execution:

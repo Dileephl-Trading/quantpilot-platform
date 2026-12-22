@@ -35,16 +35,26 @@
 <section class="panel watch-alerts" aria-label="Watch notifications">
   <div>
     <h2>Watch notifications</h2>
-    <p class="muted">Alerts for new WATCH LONG and WATCH SHORT signals while QuantPilot is open and signed in.</p>
+    <p class="muted">Get WATCH LONG and WATCH SHORT alerts. Enable mobile push for notifications when QuantPilot is closed.</p>
     @if (watchAlerts.message(); as message) { <p class="muted" role="status">{{message}}</p> }
+    @if (watchAlerts.mobileMessage(); as message) { <p class="muted" role="status">{{message}}</p> }
   </div>
-  @if (watchAlerts.supported) {
-    @if (watchAlerts.enabled()) {
-      <button mat-stroked-button type="button" (click)="watchAlerts.disable()">Turn off alerts</button>
-    } @else {
-      <button mat-stroked-button type="button" (click)="watchAlerts.enable()" [disabled]="watchAlerts.requesting()">Enable browser alerts</button>
+  <div class="watch-alert-actions">
+    @if (watchAlerts.supported && !watchAlerts.mobileEnabled()) {
+      @if (watchAlerts.enabled()) {
+        <button mat-stroked-button type="button" (click)="watchAlerts.disable()">Turn off browser alerts</button>
+      } @else {
+        <button mat-stroked-button type="button" (click)="watchAlerts.enable()" [disabled]="watchAlerts.requesting()">Enable browser alerts</button>
+      }
     }
-  }
+    @if (watchAlerts.mobileAvailable()) {
+      @if (watchAlerts.mobileEnabled()) {
+        <button mat-stroked-button type="button" (click)="watchAlerts.disableMobile()" [disabled]="watchAlerts.mobileBusy()">Turn off mobile push</button>
+      } @else {
+        <button mat-stroked-button type="button" (click)="watchAlerts.enableMobile()" [disabled]="watchAlerts.mobileBusy()">Enable mobile push</button>
+      }
+    }
+  </div>
 </section>
 
 <section class="panel manual-setups" aria-label="Qualified manual setups">

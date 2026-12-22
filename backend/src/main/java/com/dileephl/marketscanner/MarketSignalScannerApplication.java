@@ -6,6 +6,7 @@ import com.dileephl.marketscanner.config.LiveExecutionProperties;
 import com.dileephl.marketscanner.config.MarketSessionProperties;
 import com.dileephl.marketscanner.config.QuantPilotSecurityProperties;
 import com.dileephl.marketscanner.config.ScannerProperties;
+import com.dileephl.marketscanner.config.WatchPushProperties;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -20,7 +21,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
     ScannerProperties.class,
     AutomatedExecutionProperties.class,
     QuantPilotSecurityProperties.class,
-    LiveExecutionProperties.class
+    LiveExecutionProperties.class,
+    WatchPushProperties.class
 })
 public class MarketSignalScannerApplication {
 

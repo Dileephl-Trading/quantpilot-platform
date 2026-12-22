@@ -25,6 +25,8 @@ export const pullbackNames: Record<string, string> = {
 
 const preferenceKey = 'quantpilot:desktop-watch-alerts';
 const pollMs = 10_000;
+const pushHeaders = { 'X-Requested-With': 'QuantPilot' };
+type PushConfiguration = { enabled: boolean; publicKey: string | null };
 const price = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 4 });
 
 @Injectable({ providedIn: 'root' })
@@ -32,6 +34,19 @@ export class WatchAlertsService {
   private readonly api = inject(ApiService);
   private readonly router = inject(Router);
   readonly supported = window.isSecureContext && typeof window.Notification === 'function';
+  readonly mobileSupported = this.supported && 'serviceWorker' in navigator && 'PushManager' in window;
+  readonly mobileEnabled = signal(false);
+  readonly mobileBusy = signal(false);
+  private readonly pushConfig = signal<PushConfiguration | null>(null);
+  private readonly pushError = signal('');
+  readonly mobileAvailable = computed(() => this.mobileSupported && this.pushConfig()?.enabled === true);
+  readonly mobileMessage = computed(() => {
+    if (this.pushError()) return this.pushError();
+    if (this.mobileEnabled()) return 'Mobile push is on for this device, including when QuantPilot is closed.';
+    if (!this.mobileSupported) return 'Background alerts require a compatible Android browser or the iPhone Home Screen app.';
+    if (this.pushConfig()?.enabled === false) return 'Mobile push is disabled on the server.';
+    return '';
+  });
   private readonly permission = signal<NotificationPermission>(this.supported ? Notification.permission : 'denied');
   private readonly optedIn = signal(localStorage.getItem(preferenceKey) === 'on');
   readonly requesting = signal(false);
@@ -43,13 +58,51 @@ export class WatchAlertsService {
     if (!this.supported) return 'Browser alerts are unavailable in this browser.';
     if (this.error()) return this.error();
     if (this.permission() === 'denied') return 'Allow notifications in your browser’s site settings to use alerts.';
+    if (this.enabled() && this.mobileEnabled()) return 'Mobile push also covers alerts while this page is open.';
     if (this.enabled()) return this.listening() ? 'Browser alerts are on.' : 'Connecting to the live signal feed…';
     return '';
   });
 
   constructor() {
     effect(onCleanup => {
-      if (!this.api.authenticated() || !this.enabled()) return;
+      if (!this.api.authenticated() || !this.mobileSupported) {
+        this.mobileEnabled.set(false);
+        this.pushConfig.set(null);
+        this.pushError.set('');
+        return;
+      }
+
+      let active = true;
+      onCleanup(() => { active = false; });
+      void (async () => {
+        try {
+          const config = await this.api.request<PushConfiguration>('watch-push');
+          if (!active) return;
+          if (config.enabled) {
+            const worker = await this.getWorker();
+            if (!active) return;
+            if (!worker) {
+              this.pushError.set('Could not load the mobile notification service.');
+              return;
+            }
+            const subscription = await worker.pushManager.getSubscription();
+            if (subscription && config.publicKey && Notification.permission === 'granted'
+                && this.matchesApplicationKey(subscription, this.decodePublicKey(config.publicKey))) {
+              const status = await this.api.request<{ active: boolean }>(
+                'watch-push/status', 'POST', { endpoint: subscription.endpoint }, pushHeaders
+              );
+              if (active) this.mobileEnabled.set(status.active);
+            }
+          }
+          if (active) this.pushConfig.set(config);
+        } catch {
+          if (active) this.pushError.set('Could not load mobile alert settings. Refresh to try again.');
+        }
+      })();
+    });
+
+    effect(onCleanup => {
+      if (!this.api.authenticated() || !this.enabled() || this.mobileEnabled()) return;
       let active = true;
       let loading = false;
       let seen: Set<string> | undefined;
@@ -62,7 +115,7 @@ export class WatchAlertsService {
         loading = true;
         try {
           const rows = await this.api.request<WatchAlert[]>('live-market/watch-alerts');
-          if (!active || !this.api.authenticated() || !this.enabled()) return;
+          if (!active || !this.api.authenticated() || !this.enabled() || this.mobileEnabled()) return;
           this.error.set('');
           this.listening.set(true);
           // The first response is a snapshot. Alert only on subsequent signals.
@@ -119,8 +172,81 @@ export class WatchAlertsService {
     localStorage.removeItem(preferenceKey);
   }
 
+  async enableMobile() {
+    const config = this.pushConfig();
+    if (!this.mobileAvailable() || !config?.publicKey || this.mobileBusy()) return;
+    this.mobileBusy.set(true);
+    this.pushError.set('');
+    try {
+      const permission = await Notification.requestPermission();
+      this.permission.set(permission);
+      if (permission !== 'granted') {
+        this.pushError.set('Allow QuantPilot notifications in your browser’s site settings and try again.');
+        return;
+      }
+      const worker = await this.getWorker();
+      if (!worker) throw new Error('Could not load the mobile notification service.');
+      const publicKey = this.decodePublicKey(config.publicKey);
+      let subscription = await worker.pushManager.getSubscription();
+      if (subscription && !this.matchesApplicationKey(subscription, publicKey)) {
+        await this.removeMobileSubscription(subscription);
+        subscription = null;
+      }
+      subscription ??= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
+      await this.api.request('watch-push/subscription', 'POST', subscription.toJSON(), pushHeaders);
+      if (this.api.authenticated()) this.mobileEnabled.set(true);
+    } catch (error) {
+      this.pushError.set(error instanceof Error ? error.message : 'Could not enable mobile alerts.');
+    } finally {
+      this.mobileBusy.set(false);
+    }
+  }
+
+  async disableMobile() {
+    if (this.mobileBusy()) return;
+    this.mobileBusy.set(true);
+    this.pushError.set('');
+    try {
+      const worker = await this.getWorker();
+      if (!worker) throw new Error('Could not load the mobile notification service.');
+      const subscription = await worker.pushManager.getSubscription();
+      if (subscription) await this.removeMobileSubscription(subscription);
+      this.mobileEnabled.set(false);
+    } catch (error) {
+      this.pushError.set(error instanceof Error ? error.message : 'Could not turn off mobile alerts.');
+    } finally {
+      this.mobileBusy.set(false);
+    }
+  }
+
+  private async removeMobileSubscription(subscription: PushSubscription) {
+    await this.api.request('watch-push/subscription', 'DELETE', { endpoint: subscription.endpoint }, pushHeaders);
+    await subscription.unsubscribe();
+  }
+
+  private decodePublicKey(publicKey: string) {
+    return Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/')), character => character.charCodeAt(0));
+  }
+
+  private matchesApplicationKey(subscription: PushSubscription, publicKey: Uint8Array) {
+    const key = subscription.options.applicationServerKey;
+    if (!key) return false;
+    const current = new Uint8Array(key);
+    return current.length === publicKey.length && current.every((byte, index) => byte === publicKey[index]);
+  }
+
+  private getWorker() {
+    this.worker ??= navigator.serviceWorker.register('/watch-notifications.js')
+      .then(registration => registration.active ? registration : navigator.serviceWorker.ready)
+      .catch(() => {
+        this.worker = undefined;
+        return null;
+      });
+    return this.worker;
+  }
+
   private key(row: WatchAlert) {
-    return `quantpilot:${row.instrumentToken}:${row.candleStart}:${row.type}:${row.strategy ?? 'scanner'}`;
+    return `quantpilot:${row.instrumentToken}:${new Date(row.candleStart).getTime()}:${row.type}:${row.strategy ?? 'scanner'}`;
   }
 
   private async show(row: WatchAlert, tag: string) {
@@ -142,20 +268,14 @@ export class WatchAlertsService {
     const options = { body: levels.filter(Boolean).join(' · '), tag };
     try {
       if ('serviceWorker' in navigator) {
-        this.worker ??= navigator.serviceWorker.register('/watch-notifications.js')
-          .then(registration => registration.active ? registration : navigator.serviceWorker.ready)
-          .catch(() => {
-            this.worker = undefined;
-            return null;
-          });
-        const worker = await this.worker;
-        if (!this.api.authenticated() || !this.enabled()) return;
+        const worker = await this.getWorker();
+        if (!this.api.authenticated() || !this.enabled() || this.mobileEnabled()) return;
         if (worker) {
           await worker.showNotification(title, options);
           return;
         }
       }
-      if (!this.api.authenticated() || !this.enabled()) return;
+      if (!this.api.authenticated() || !this.enabled() || this.mobileEnabled()) return;
       const notification = new Notification(title, options);
       notification.onclick = () => {
         window.focus();

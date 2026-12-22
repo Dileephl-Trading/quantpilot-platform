@@ -63,7 +63,8 @@ public class SecurityConfig {
                                         }));
 
         if (!properties.enabled()) {
-            http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
+            http.authorizeHttpRequests(auth -> auth.requestMatchers("/api/v1/watch-push", "/api/v1/watch-push/**").denyAll()
+                    .anyRequest().permitAll());
             return http.build();
         }
 

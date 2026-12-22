@@ -221,6 +221,12 @@ After historical verification works, the backend supervisor prepares the user-sa
 
 All active rows expire at the market boundary. The database retains the default list for the next session. Session-only additions must be selected again for a later trading day. Restart an already running monitor to apply additions or removals to its live subscription. The live subscription capacity is configurable with `KITE_MAX_LIVE_INSTRUMENTS` and defaults to 50 total symbols. The feed reports connection, stale, and reconnecting states and will attempt reconnection while the current session remains valid. It stops automatically at the configured market boundary, on weekends/holidays, or when the Kite session expires. A manual stop suppresses same-day automatic restarts. After an application restart, complete the daily Kite login again; the server resumes automatically when the session and market window are valid.
 
+#### Mobile watch notifications
+
+On the production HTTPS site, sign in on your phone and open **Live Monitor → Watch notifications → Enable mobile push**. Allow notifications when prompted. New WATCH LONG and WATCH SHORT signals arrive while the site is closed. A qualified manual setup includes the entry range, stop-loss, and target. Use **Turn off mobile push** to remove the subscription from that device. On iPhone or iPad, open QuantPilot from the Home Screen to subscribe.
+
+To activate delivery, configure the backend with `WATCH_PUSH_ENABLED=true`, a `WATCH_PUSH_SUBJECT` contact such as `mailto:ops@example.com`, and a stable URL-safe Base64 VAPID key pair in `WATCH_PUSH_PUBLIC_KEY` and `WATCH_PUSH_PRIVATE_KEY`. Generate the pair with the [Web Push library CLI](https://github.com/web-push-libs/webpush-java#usage) or an equivalent VAPID tool. Keep the private key in server secrets. Replacing the pair requires devices to enable mobile push again. The backend needs outbound HTTPS to the browser push services.
+
 Live monitoring and local watchlist endpoints
 
 | Endpoint | Purpose |
