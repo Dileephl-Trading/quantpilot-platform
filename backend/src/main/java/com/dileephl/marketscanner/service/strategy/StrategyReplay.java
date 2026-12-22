@@ -220,13 +220,19 @@ final class StrategyReplay {
                                 + " true-range tolerance. A wick past the cap fixed at the breakout"
                                 + " cancels the setup.",
                         "Confirmed retest and VWAP pullback fills need a stop distance and"
-                                + " expected net target reward of at least 1 INR per share.",
+                                + " expected net target reward of at least 1 INR per share, with"
+                                + " charges no more than 25% of the planned risk.",
+                        "Retest with structure stop takes the same setups as Confirmed Retest"
+                                + " with the stop beyond the confirmation candle.",
+                        "Session t-stat is the mean session result divided by its standard"
+                                + " error. With this many strategies, a value near 2 can be chance.",
                         "VWAP pullback looks for a higher low near rising session VWAP. It"
                                 + " enters on a close above the pullback high, with the stop below"
                                 + " the pullback low and the prior swing high as the target.",
-                        "Five-minute decisions use complete groups of minute candles. The next"
-                                + " eligible minute open models a fill. Same-minute stop and target"
-                                + " hits use the stop.",
+                        "Five-minute decisions use complete groups of minute candles. Limit entries"
+                                + " work for two minutes, like live orders. They fill at a better"
+                                + " open or when a minute trades through the limit. Same-minute stop"
+                                + " and target hits use the stop.",
                         "One-minute open is a market data observation. Spread and slippage are"
                                 + " approximated by the selected cost per side.",
                         "Sizes use the current profile's cash, position, daily risk and quantity"

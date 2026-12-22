@@ -3,6 +3,7 @@ package com.dileephl.marketscanner.service.execution;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -310,6 +311,37 @@ class BrokerSubmissionRecoveryTest {
         assertEquals("MARKET", sent.getValue().orderType());
         assertEquals(OrderSide.BUY, sent.getValue().side());
         assertEquals(6, sent.getValue().quantity());
+    }
+
+    @Test
+    void repeatedExitsForOneSymbolStopBeforeReachingKite() {
+        when(requests.countBySymbolAndProtectiveTrueAndCreatedAtGreaterThanEqual(
+                        eq("AXISBANK"), any()))
+                .thenReturn(8L);
+        when(kite.positions())
+                .thenReturn(
+                        List.of(
+                                new BrokerPosition("AXISBANK", "NSE", "MIS", 175, null),
+                                new BrokerPosition("SBIN", "NSE", "MIS", 1, null)));
+        when(kite.orderBookSnapshot())
+                .thenReturn(new KiteOrderExecutionProvider.OrderBookSnapshot(Map.of(), Map.of()));
+        when(kite.place(any(BrokerOrderRequest.class), anyString()))
+                .thenThrow(new IllegalStateException("timeout"));
+        var service = service();
+        var target =
+                new BrokerOrderRequest(
+                        "AXISBANK", OrderSide.BUY, 1, "LIMIT", BigDecimal.valueOf(1385), null,
+                        "MIS", "NSE", "DAY", null);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> service.placeTarget("TARGET-ENTRY", target, "ENTRY"));
+        verify(submissions, never()).reserve(any());
+
+        service.advanceSessionSquareOff();
+        var sent = ArgumentCaptor.forClass(BrokerOrderRequest.class);
+        verify(kite).place(sent.capture(), anyString());
+        assertEquals("SBIN", sent.getValue().symbol());
     }
 
     @Test

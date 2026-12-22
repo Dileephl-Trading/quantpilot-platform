@@ -46,7 +46,7 @@ class AutomatedEntryExpiryTest {
     void confirmedRetestSubmitsAnEntryWithTwoMinutesValidity() {
         var now = OffsetDateTime.now();
         var price = new BigDecimal("2505.20");
-        var stop = new BigDecimal("2497");
+        var stop = new BigDecimal("2490");
         var automation = new AutomatedExecutionProperties();
         automation.setEnabled(true);
         var kite = new KiteConnectProperties();

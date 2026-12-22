@@ -16,8 +16,11 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Checks live entries against tracked submissions and broker positions. */
 @Service
@@ -92,14 +95,16 @@ public class LiveOrderRiskService {
                                                 || profile.exchange()
                                                         .equalsIgnoreCase(position.exchange()))
                         .toList();
-        long activeRequestCount =
+        // A working entry and an open position in different symbols each use a slot.
+        Set<String> occupiedSymbols =
                 requests.findByStatusIn(List.of("PENDING", "OPEN", "PARTIALLY_FILLED")).stream()
                         .filter(item -> !item.protective())
-                        .map(ExecutionRequestEntity::symbol)
-                        .distinct()
-                        .count();
-        long openPositionCount = positions.stream().map(BrokerPosition::symbol).distinct().count();
-        long occupiedSlots = Math.max(activeRequestCount, openPositionCount);
+                        .map(item -> item.symbol().toUpperCase(Locale.ROOT))
+                        .collect(Collectors.toCollection(HashSet::new));
+        positions.stream()
+                .map(position -> position.symbol().toUpperCase(Locale.ROOT))
+                .forEach(occupiedSymbols::add);
+        long occupiedSlots = occupiedSymbols.size();
         if (occupiedSlots >= profile.maxOpenPositions()) {
             reasons.add("Maximum live open positions has been reached");
         }
@@ -169,7 +174,11 @@ public class LiveOrderRiskService {
     }
 
     private BigDecimal reservedRisk(ExecutionRequestEntity request) {
-        return risk(request.price(), request.stopPrice(), request.quantity());
+        BigDecimal planned = risk(request.price(), request.stopPrice(), request.quantity());
+        // Slippage can take a closed trade past its planned loss.
+        return request.realisedPnl() == null
+                ? planned
+                : planned.max(request.realisedPnl().negate());
     }
 
     private BigDecimal risk(BigDecimal entry, BigDecimal stop, long quantity) {

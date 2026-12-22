@@ -125,6 +125,21 @@ final class StrategyBook {
         }
     }
 
+    /** Fills a working limit order when the minute trades through its price. */
+    void onLimitWithinMinute(String symbol, Candle minute) {
+        var entry = pending.get(symbol);
+        if (entry == null
+                || minute.timestamp().isBefore(entry.availableAt())
+                || !minute.timestamp().isBefore(entry.expiry())) return;
+        Candidate candidate = entry.candidate();
+        boolean tradedThrough = candidate.side() == OrderSide.BUY
+                ? minute.low().compareTo(candidate.limit()) < 0
+                : minute.high().compareTo(candidate.limit()) > 0;
+        if (tradedThrough) {
+            fill(candidate, minute.timestamp(), candidate.limit(), BigDecimal.ZERO, true);
+        }
+    }
+
     private boolean breaksOpeningRange(Candidate candidate, BigDecimal price) {
         return candidate.side() == OrderSide.BUY
                 ? price.compareTo(candidate.limit()) > 0
@@ -132,8 +147,12 @@ final class StrategyBook {
     }
 
     private void tryFill(Candidate candidate, OffsetDateTime time, BigDecimal rawPrice, BigDecimal spread) {
+        fill(candidate, time, adverse(rawPrice, candidate.side()), spread, false);
+    }
+
+    private void fill(Candidate candidate, OffsetDateTime time, BigDecimal entryPrice, BigDecimal spread,
+            boolean withinMinute) {
         if (!baseline() && (!entryWindow(time) || !capacity(time, false))) return;
-        BigDecimal entryPrice = adverse(rawPrice, candidate.side());
         if (!variant.openingRangeBreakout() && !variant.shortHorizon()
                 && !crossesLimit(candidate, entryPrice)) return;
         String symbol = candidate.symbol();
@@ -170,7 +189,9 @@ final class StrategyBook {
             pending.remove(symbol);
             return;
         }
-        if ((variant == StrategyVariant.CONFIRMED_RETEST || variant == StrategyVariant.VWAP_PULLBACK)
+        if ((variant == StrategyVariant.CONFIRMED_RETEST
+                        || variant == StrategyVariant.RETEST_STRUCTURE_STOP
+                        || variant == StrategyVariant.VWAP_PULLBACK)
                 && IntradayTradeEconomics.entryBlock(
                         entryPrice, candidate.stop(), target, candidate.side(), quantity).isPresent())
             return;
@@ -186,7 +207,8 @@ final class StrategyBook {
                         candidate.stop(),
                         target,
                         quantity,
-                        lossPerShare.multiply(BigDecimal.valueOf(quantity))));
+                        lossPerShare.multiply(BigDecimal.valueOf(quantity)),
+                        withinMinute));
         pending.remove(symbol);
         if (!baseline()) {
             lastEntry = time;
@@ -202,6 +224,10 @@ final class StrategyBook {
         // With unknown intraminute ordering, book the stop first.
         if (stopHit(position, longPosition ? minute.low() : minute.high())) {
             close(position, end, adverse(position.stop(), opposite(position.side())), "STOP");
+        } else if (position.filledWithinMinute()
+                && minute.timestamp().isEqual(position.enteredAt())) {
+            // The favourable extreme may have printed before the limit order filled.
+            return;
         } else if (targetHit(
                 position,
                 adverse(longPosition ? minute.high() : minute.low(), opposite(position.side())))) {
@@ -350,7 +376,8 @@ final class StrategyBook {
             BigDecimal stop,
             BigDecimal target,
             long quantity,
-            BigDecimal risk) {}
+            BigDecimal risk,
+            boolean filledWithinMinute) {}
 
     record Trade(
             String symbol,

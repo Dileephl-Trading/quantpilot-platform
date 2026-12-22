@@ -4,6 +4,7 @@ public enum StrategyVariant {
     CURRENT_SCANNER,
     FRESH_BREAKOUT,
     CONFIRMED_RETEST,
+    RETEST_STRUCTURE_STOP,
     TIME_MATCHED_VOLUME,
     SECTOR_RANKED,
     FAILED_BREAKOUT_REVERSAL,
@@ -32,6 +33,10 @@ public enum StrategyVariant {
             case PRICE_SHOCK_REVERSAL -> 20;
             default -> 0;
         };
+    }
+
+    boolean limitEntry() {
+        return this != CURRENT_SCANNER && !openingRangeBreakout() && !shortHorizon();
     }
 
     boolean openingRangeBreakout() {
