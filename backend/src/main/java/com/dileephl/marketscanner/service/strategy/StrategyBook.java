@@ -31,7 +31,7 @@ final class StrategyBook {
     }
 
     void offer(Candidate candidate, OffsetDateTime availableAt) {
-        if (!entryWindow(availableAt)) return;
+        if (!variant.openingRangeBreakout() && !entryWindow(availableAt)) return;
         candidateCount++;
         if (!available(candidate.symbol())) return;
         if (baseline()) {
@@ -39,14 +39,14 @@ final class StrategyBook {
             lastEntry = availableAt;
             submissions++;
         }
-        OffsetDateTime expiry =
-                baseline()
-                        ? availableAt
-                                .toLocalDate()
-                                .atTime(settings.cancelPending())
-                                .atZone(settings.zone())
-                                .toOffsetDateTime()
-                        : availableAt.plus(AutomatedExecutionProperties.ENTRY_LIFETIME);
+        OffsetDateTime expiry;
+        if (variant.openingRangeBreakout() || baseline()) {
+            expiry = availableAt.toLocalDate()
+                    .atTime(variant.openingRangeBreakout() ? settings.entryCutoff() : settings.cancelPending())
+                    .atZone(settings.zone()).toOffsetDateTime();
+        } else {
+            expiry = availableAt.plus(AutomatedExecutionProperties.ENTRY_LIFETIME);
+        }
         pending.put(candidate.symbol(), new QueuedEntry(candidate, availableAt, expiry));
     }
 
@@ -76,23 +76,48 @@ final class StrategyBook {
         }
 
         var entry = pending.get(symbol);
-        if (entry == null || !time.isAfter(entry.availableAt()) || !time.isBefore(entry.expiry()))
-            return;
+        if (entry == null || !time.isBefore(entry.expiry())) return;
         Candidate candidate = entry.candidate();
-        BigDecimal entryPrice =
-                adverse(candidate.side() == OrderSide.BUY ? ask : bid, candidate.side());
+        if (variant.openingRangeBreakout() ? time.isBefore(entry.availableAt()) : !time.isAfter(entry.availableAt()))
+            return;
+        BigDecimal rawPrice = candidate.side() == OrderSide.BUY ? ask : bid;
         BigDecimal marketExit = candidate.side() == OrderSide.BUY ? bid : ask;
-
         if (!validSide(candidate, marketExit)) {
             pending.remove(symbol);
             return;
         }
+        if (variant.openingRangeBreakout() && !breaksOpeningRange(candidate, rawPrice)) return;
+        tryFill(candidate, time, rawPrice, ask.subtract(bid));
+    }
+
+    void onBreakoutWithinMinute(String symbol, Candle minute) {
+        var entry = pending.get(symbol);
+        if (entry == null) return;
+        Candidate candidate = entry.candidate();
+        boolean longSide = candidate.side() == OrderSide.BUY;
+        if (breaksOpeningRange(candidate, longSide ? minute.high() : minute.low())) {
+            tryFill(candidate, minute.timestamp(), candidate.limit(), BigDecimal.ZERO);
+        }
+        if (!validSide(candidate, longSide ? minute.low() : minute.high())) {
+            pending.remove(symbol);
+        }
+    }
+
+    private boolean breaksOpeningRange(Candidate candidate, BigDecimal price) {
+        return candidate.side() == OrderSide.BUY
+                ? price.compareTo(candidate.limit()) > 0
+                : price.compareTo(candidate.limit()) < 0;
+    }
+
+    private void tryFill(Candidate candidate, OffsetDateTime time, BigDecimal rawPrice, BigDecimal spread) {
         if (!baseline() && (!entryWindow(time) || !capacity(time, false))) return;
-        if (!crossesLimit(candidate, entryPrice)) return;
+        BigDecimal entryPrice = adverse(rawPrice, candidate.side());
+        if (!variant.openingRangeBreakout() && !crossesLimit(candidate, entryPrice)) return;
+        String symbol = candidate.symbol();
         BigDecimal nominalRisk = entryPrice.subtract(candidate.stop()).abs();
         if (candidate.maxDistance() != null
                 && (nominalRisk.compareTo(candidate.maxDistance()) > 0
-                        || ask.subtract(bid).multiply(BigDecimal.valueOf(4)).compareTo(nominalRisk)
+                        || spread.multiply(BigDecimal.valueOf(4)).compareTo(nominalRisk)
                                 > 0)) return;
 
         BigDecimal expectedStop = adverse(candidate.stop(), opposite(candidate.side()));

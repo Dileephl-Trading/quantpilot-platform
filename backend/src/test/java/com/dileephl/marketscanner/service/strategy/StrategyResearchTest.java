@@ -22,6 +22,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -290,6 +291,73 @@ class StrategyResearchTest {
         history.remove(10);
         assertThat(variants(rules.evaluate("SBIN", history)))
                 .doesNotContain(StrategyVariant.DONCHIAN_BREAKOUT);
+    }
+
+    @Test
+    void firstFiveMinuteBreakoutRanksOnlyAtTheOpenAndUsesTheSameFillRules() {
+        var start = OPEN.toLocalDate();
+        var symbols = List.of("A", "B", "C", "D", "E", "F", "INCOMPLETE");
+        var replay = new StrategyReplay(new Request(symbols, start, start, null, bd("1")), settings());
+        var history = new LinkedHashMap<String, List<Candle>>();
+        for (int i = 0; i < symbols.size(); i++) {
+            String symbol = symbols.get(i);
+            var candles = new ArrayList<Candle>();
+            for (int previous = symbol.equals("INCOMPLETE") ? 13 : 14; previous >= 1; previous--) {
+                for (int minute = 0; minute < 5; minute++) {
+                    candles.add(new Candle(OPEN.minusDays(previous).plusMinutes(minute),
+                            bd("99"), bd("100"), bd("98"), bd("99.9"), 100));
+                }
+            }
+            for (int minute = 0; minute < 5; minute++) {
+                candles.add(new Candle(OPEN.plusMinutes(minute),
+                        bd("99"), bd("100"), bd("98"), bd("99.9"), 100 + i * 100L));
+            }
+            // The lowest-ranked name breaks out first and hits the stop in the same minute.
+            // The highest-ranked name crosses later with a gap and reaches its target.
+            if (i == 0) {
+                candles.add(new Candle(OPEN.plusMinutes(15), bd("99.9"), bd("105"),
+                        bd("97"), bd("100"), 20000));
+            } else if (i == 5 || i == 6) {
+                candles.add(new Candle(OPEN.plusMinutes(16), bd("101"), bd("108"),
+                        bd("100"), bd("107"), 100));
+            }
+            history.put(symbol, candles);
+        }
+        replay.acceptChunk(history);
+        var results = replay.report().strategies();
+        var unranked = results.stream().filter(row -> row.strategy() == StrategyVariant.FIVE_MINUTE_OPENING_BREAKOUT)
+                .findFirst().orElseThrow().fullRange();
+        var ranked = results.stream().filter(row -> row.strategy() == StrategyVariant.OPENING_VOLUME_RANKED_BREAKOUT)
+                .findFirst().orElseThrow().fullRange();
+
+        assertThat(unranked.candidates()).isEqualTo(6);
+        assertThat(ranked.candidates()).isEqualTo(5);
+        assertThat(unranked.trades()).isEqualTo(2);
+        assertThat(unranked.losingTradesPnl()).isNegative();
+        assertThat(ranked.trades()).isOne();
+        assertThat(ranked.netPnl()).isPositive();
+        assertThat(ranked.netPnl()).isEqualByComparingTo(unranked.winningTradesPnl());
+    }
+
+    @Test
+    void openingBreakoutUsesTheAdverseGapPriceAndObeysTheEntryWindow() {
+        var book = new StrategyBook(StrategyVariant.FIVE_MINUTE_OPENING_BREAKOUT, settings());
+        var ready = OPEN.plusMinutes(5);
+        var start = OPEN.plusMinutes(15);
+        book.offer(new Candidate(StrategyVariant.FIVE_MINUTE_OPENING_BREAKOUT, "SBIN", "BANK",
+                OrderSide.SELL, ready, bd("100"), bd("102"), null, null, bd("2"), BigDecimal.ZERO), ready);
+
+        book.onOpen("SBIN", ready, bd("99"), bd("99"));
+        assertThat(book.openPositions()).isZero();
+        book.onOpen("SBIN", start, bd("98"), bd("98"));
+        book.onIntraminute("SBIN", new Candle(start, bd("98"), bd("103"), bd("89"), bd("94"), 300));
+
+        assertThat(book.trades()).singleElement().satisfies(trade -> {
+            assertThat(trade.enteredAt()).isEqualTo(start);
+            assertThat(trade.entry()).isEqualByComparingTo("97.9902");
+            assertThat(trade.exit()).isEqualByComparingTo("102.0102");
+            assertThat(trade.reason()).isEqualTo("STOP");
+        });
     }
 
     @Test

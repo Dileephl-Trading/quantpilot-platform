@@ -91,7 +91,7 @@ final class StrategyReplay {
         OffsetDateTime end =
                 date.atTime(settings.squareOff()).atZone(settings.zone()).toOffsetDateTime();
         boolean measured = !date.isBefore(request.from());
-        var day = new StrategyDay(settings, volume);
+        var day = new StrategyDay(settings, volume, true);
         var accumulating = new LinkedHashMap<String, Candle>();
         var counts = new HashMap<String, Integer>();
         Map<String, Candle> last = new HashMap<>();
@@ -101,8 +101,14 @@ final class StrategyReplay {
             int slot = (int) (Duration.between(start, minute).toMinutes() % 5);
             if (slot == 0 && !accumulating.isEmpty()) {
                 accumulating.entrySet().removeIf(entry -> counts.get(entry.getKey()) != 5);
-                if (measured) day.onCompletedBars(accumulating, minute);
-                else accumulating.forEach(volume::record);
+                if (measured) {
+                    if (minute.isEqual(start.plus(StrategyResearchParameters.BAR))) {
+                        day.queueOpeningBreakouts(accumulating, minute);
+                    }
+                    day.onCompletedBars(accumulating, minute);
+                } else {
+                    accumulating.forEach(volume::record);
+                }
                 accumulating.clear();
                 counts.clear();
             }
@@ -175,7 +181,17 @@ final class StrategyReplay {
                 missingMinuteBars,
                 request.symbols().size() - symbolsSeen.size(),
                 List.of(
-                        "Opening range: "
+                        "The two first-five-minute breakout variants enter beyond the opening high"
+                                + " or low in the direction of that opening bar. Both start with stocks"
+                                + " that have 14 previous opening bars. The ranked variant freezes"
+                                + " the five highest ratios of current opening volume to its 14-session"
+                                + " average, then uses the same entry and exit rules as the unranked"
+                                + " variant.",
+                        "First-five-minute breakouts use the opposite edge as the stop and the"
+                                + " configured target multiple. After entries are allowed by the"
+                                + " session settings, the first eligible crossing can fill at the opening"
+                                + " level or a worse gap price, plus slippage.",
+                        "Scanner opening range: "
                                 + settings.scanner().getOpeningRangeCandles()
                                 + " bars. Warmup: "
                                 + settings.scanner().getMinimumCandles()

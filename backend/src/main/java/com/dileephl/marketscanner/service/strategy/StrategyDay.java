@@ -23,10 +23,16 @@ final class StrategyDay {
     private final Map<StrategyVariant, StrategyBook> books = new EnumMap<>(StrategyVariant.class);
 
     StrategyDay(StrategyResearchParameters settings, TimeMatchedVolume volume) {
+        this(settings, volume, false);
+    }
+
+    StrategyDay(StrategyResearchParameters settings, TimeMatchedVolume volume, boolean replay) {
         this.volume = volume;
         rules = new StrategySignals(settings, volume);
         for (StrategyVariant variant : StrategyVariant.values()) {
-            books.put(variant, new StrategyBook(variant, settings));
+            if (replay || !variant.openingRangeBreakout()) {
+                books.put(variant, new StrategyBook(variant, settings));
+            }
         }
     }
 
@@ -39,6 +45,13 @@ final class StrategyDay {
         if (series.stream().anyMatch(item -> item.timestamp().isEqual(candle.timestamp()))) return;
         series.add(candle);
         series.sort(Comparator.comparing(Candle::timestamp));
+    }
+
+    void queueOpeningBreakouts(Map<String, Candle> openingBars, OffsetDateTime availableAt) {
+        OpeningRangeBreakout.queue(
+                openingBars, availableAt, volume,
+                book(StrategyVariant.FIVE_MINUTE_OPENING_BREAKOUT),
+                book(StrategyVariant.OPENING_VOLUME_RANKED_BREAKOUT));
     }
 
     void addToHistory(Map<String, Candle> bars) {
@@ -143,13 +156,19 @@ final class StrategyDay {
     }
 
     void onMinute(Map<String, Candle> quotes, OffsetDateTime time) {
-        for (StrategyBook book : books.values()) {
+        for (var entry : books.entrySet()) {
+            StrategyBook book = entry.getValue();
             book.expire(time);
             quotes.forEach(
                     (symbol, minute) -> {
                         if (minute.volume() > 0)
                             book.onOpen(symbol, time, minute.open(), minute.open());
                     });
+            if (entry.getKey().openingRangeBreakout()) {
+                quotes.forEach((symbol, minute) -> {
+                    if (minute.volume() > 0) book.onBreakoutWithinMinute(symbol, minute);
+                });
+            }
             quotes.forEach(
                     (symbol, minute) -> {
                         if (minute.volume() > 0) book.onIntraminute(symbol, minute);

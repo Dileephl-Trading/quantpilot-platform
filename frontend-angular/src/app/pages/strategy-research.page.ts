@@ -78,7 +78,9 @@ const strategyNames: Record<string, string> = {
   VWAP_CROSSOVER: 'Session VWAP crossover',
   INSIDE_BAR_BREAKOUT: 'Inside-bar breakout',
   EMA_CROSSOVER: '9/20 EMA crossover',
-  RSI_RECOVERY: '14-bar RSI recovery'
+  RSI_RECOVERY: '14-bar RSI recovery',
+  FIVE_MINUTE_OPENING_BREAKOUT: '5-minute Opening Range Breakout',
+  OPENING_VOLUME_RANKED_BREAKOUT: '5-minute Breakout + Opening Volume Top 5'
 };
 
 
@@ -94,7 +96,9 @@ const strategyRules: Record<string, string> = {
   VWAP_CROSSOVER: 'Trades when the close crosses session VWAP from one side to the other.',
   INSIDE_BAR_BREAKOUT: 'Trades a close beyond a bar whose price range sits inside the preceding bar.',
   EMA_CROSSOVER: 'Trades when the 9-bar EMA crosses the 20-bar EMA.',
-  RSI_RECOVERY: 'Trades when the 14-bar RSI moves back above 30 or below 70.'
+  RSI_RECOVERY: 'Trades when the 14-bar RSI moves back above 30 or below 70.',
+  FIVE_MINUTE_OPENING_BREAKOUT: 'Trades a later break of the first five-minute range in the direction of the opening bar.',
+  OPENING_VOLUME_RANKED_BREAKOUT: 'Uses the same breakout rules for the five stocks with the highest opening volume relative to their last 14 sessions.'
 };
 
 @Component({

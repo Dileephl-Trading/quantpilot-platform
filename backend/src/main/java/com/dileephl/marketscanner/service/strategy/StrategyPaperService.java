@@ -102,6 +102,7 @@ public class StrategyPaperService {
                 enabled ? "RUNNING" : "STOPPED",
                 date,
                 Arrays.stream(StrategyVariant.values())
+                        .filter(variant -> !variant.openingRangeBreakout())
                         .map(
                                 variant -> {
                                     var book = day.book(variant);

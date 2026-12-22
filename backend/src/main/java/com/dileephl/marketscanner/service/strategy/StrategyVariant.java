@@ -12,5 +12,11 @@ public enum StrategyVariant {
     VWAP_CROSSOVER,
     INSIDE_BAR_BREAKOUT,
     EMA_CROSSOVER,
-    RSI_RECOVERY
+    RSI_RECOVERY,
+    FIVE_MINUTE_OPENING_BREAKOUT,
+    OPENING_VOLUME_RANKED_BREAKOUT;
+
+    boolean openingRangeBreakout() {
+        return this == FIVE_MINUTE_OPENING_BREAKOUT || this == OPENING_VOLUME_RANKED_BREAKOUT;
+    }
 }

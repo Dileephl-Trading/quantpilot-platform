@@ -22,15 +22,25 @@ final class TimeMatchedVolume {
     }
 
     BigDecimal average(String symbol, Candle candle) {
+        return average(symbol, candle, StrategyResearchParameters.MIN_VOLUME_SESSIONS,
+                StrategyResearchParameters.MAX_VOLUME_SESSIONS);
+    }
+
+    BigDecimal average(String symbol, Candle candle, int sessions) {
+        return average(symbol, candle, sessions, sessions);
+    }
+
+    private BigDecimal average(String symbol, Candle candle, int minimum, int maximum) {
         var history = volumes.get(slot(symbol, candle));
         if (history == null) return BigDecimal.ZERO;
         var previous = history.headMap(candle.timestamp().toLocalDate(), false);
-        if (previous.size() < StrategyResearchParameters.MIN_VOLUME_SESSIONS)
-            return BigDecimal.ZERO;
-        return previous.values().stream()
+        if (previous.size() < minimum) return BigDecimal.ZERO;
+        int count = Math.min(maximum, previous.size());
+        return previous.descendingMap().values().stream()
+                .limit(count)
                 .map(BigDecimal::valueOf)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .divide(BigDecimal.valueOf(previous.size()), 4, RoundingMode.HALF_UP);
+                .divide(BigDecimal.valueOf(count), 4, RoundingMode.HALF_UP);
     }
 
     private Slot slot(String symbol, Candle candle) {
